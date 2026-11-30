@@ -15,11 +15,41 @@ ama **tanımlıymış**. Bu daha sinsi bir hata — eksik sanılan bir ayar, asl
 çalışan bir akışı "zaten bozuk" sandırıyor. Bir maddenin durumu belgeden
 değil, kaynağından doğrulanmalı.
 
-Son gözden geçirme: 9 Kasım 2026, `master` (`89428a0`).
+Son gözden geçirme: 30 Kasım 2026, `master` (`573d801`).
 
 ---
 
-## Planda kalan tek iş (ve o da ücretli plana bağlı)
+## Sürmekte: gider kategorileri (ana kategori + alt kalem)
+
+Salon sahibinin isteği (09.11.2026): sabit gider listesi **eklenebilir
+çıkarılabilir** olmalı — "ileride pazarlama alanında ya da dış hizmet alanında
+ek bir gider kalemi çıkabilir". Yani kategoriler kod değil **veri**.
+
+| Adım | Ne | Durum |
+|---|---|---|
+| 1 | `expense_categories` + `expense_items` tabloları, erişim kuralları, testler | **yapıldı**, canlıya uygulandı |
+| 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **sırada** |
+| 3 | `ledger_entries.category_id` + uygulamanın gider girişi iki seviyeli | sonra |
+
+**1. adım canlıda ve tohumlandı:** 11 ana kategori, 24 alt kalem — salon
+sahibinin verdiği listenin tamamı. Üçü sistem kategorisi (Üyelik, Market,
+Hakediş) ve silinemiyor, çünkü kodun yazdığı kayıtlar oraya gidiyor; adları
+değiştirilebiliyor. Gerekçelerin tamamı `supabase/README.md` → "Gider
+kategorileri".
+
+**Liste şu an panelde GÖRÜNMÜYOR.** Veri hazır ama onu gösteren/düzenleyen ekran
+2. adım. Yani bugün salon sahibi listeyi kendisi düzenleyemiyor — isteğin
+karşılandığı an 2. adım.
+
+**3. adımın ayrı olmasının sebebi teknik:** `RowPayloadColumnsTest` gönderilen
+JSON'un sunucu kolonlarıyla birebir eşit olmasını istiyor, yani
+`ledger_entries`e kolon eklendiği an Kotlin tarafı (payload, Room varlığı,
+ayrıştırıcı, şema sürümü) aynı commit'te değişmek zorunda. Yeni tablolar o
+testi hiç ilgilendirmedi; bu yüzden 1. adım tek başına güvenle gönderildi.
+
+---
+
+## Panelden açılacak tek ayar (ve o da ücretli plana bağlı)
 
 Salon sahibinin kararı (08.11.2026): **geri kalan her şey plandan çıktı**
 (aşağıdaki bölüm). 09.11.2026'da bir madde daha karara bağlandı, aşağıda.
