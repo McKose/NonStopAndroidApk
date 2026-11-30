@@ -368,10 +368,49 @@ yazabileceğinizi de belirliyor (migrasyon `0004`).
 | `staff` — personel, maaş, hakediş | salona bağlı herkes | **yalnızca ADMIN** |
 | `gym_packages`, `products` — fiyat listesi | salona bağlı herkes | **ADMIN, MANAGER** |
 | `gym_members`, `appointments`, `orders`, `measurements`, `ledger_entries`, `stock_movements` — günlük iş | salona bağlı herkes | ADMIN, MANAGER, TRAINER |
+| `expense_categories`, `expense_items` — gider kategorileri | **ADMIN, MANAGER** | **ADMIN, MANAGER** |
 
-**Okuma bilinçli olarak bölünmedi.** Bir eğitmenin randevu yazabilmesi için üye
-listesini, satış yapabilmesi için fiyatı görmesi zaten gerekiyor. Okumayı role
-göre daraltmak ekranları boş gösterirdi.
+**Okuma bilinçli olarak bölünmedi** — bir istisna dışında. Bir eğitmenin randevu
+yazabilmesi için üye listesini, satış yapabilmesi için fiyatı görmesi zaten
+gerekiyor; okumayı role göre daraltmak ekranları boş gösterirdi.
+
+İstisna gider kategorileri (`0011`): orada OKUMA da ADMIN + MANAGER ile sınırlı,
+çünkü eğitmen finans ekranını hiç görmüyor (`RoleAccess.FINANCE.visibleTo`).
+Görmediği bir ekranın sözlüğünü ona açmanın karşılığı yok.
+
+### Gider kategorileri: ana kategori + alt kalem
+
+Salon sahibinin isteği (09.11.2026): liste **eklenebilir çıkarılabilir** olmalı,
+çünkü ileride pazarlama ya da dış hizmet altında yeni bir kalem çıkabilir. Bu
+yüzden kategoriler kod değil **veri**: `ledger_entries.category` kontrol
+kısıtına beş değer eklemek ilk yaklaşımdı ve yanlış şekildi — her yeni kalem
+migrasyon, Kotlin enum ve iki etiket sözlüğü değişikliği demek olurdu, yani
+salon sahibinin kendi başına yapamayacağı bir iş.
+
+İki tablo, iki seviye. `parent_id`li tek tablo yerine iki tablo seçildi çünkü
+istenen şey tam olarak iki seviye: `expense_items` yalnızca bir ana kategoriyi
+gösterebiliyor, üç seviye **yapısal olarak** imkânsız ve tetikleyici
+gerekmiyor.
+
+Üç şey korunuyor ve üçü de `tests/90_gider_kategorisi_test.sql`de mutasyonla
+sınandı (korumayı kaldırıp testin düştüğü görüldü):
+
+- **Kodun yazdığı kategoriler silinemiyor.** `system_code` dolu olan satır
+  (`MEMBERSHIP`, `MARKET`, `COMMISSION`) arşivlenemiyor — düz bir `check`,
+  tetikleyici değil. Çıkarılabilse hakediş kaydının gideceği yer kalmazdı.
+  **Adı** değiştirilebiliyor: ekranda ne yazdığı salonun kendi dili.
+- **Salonlar arası bağlama imkânsız.** `expense_items`in yabancı anahtarı
+  BİLEŞİK (`category_id, tenant_id`). Satır bazlı güvenlik bunu yakalamıyor,
+  çünkü iki satırın da `tenant_id`si kendi kuralından geçiyor.
+- **Silme yumuşak** (`deleted_at_ms`, `products`ın deseni). Mart ayında "Mali
+  müşavir" diye yazılmış bir gider, kalem Eylül'de çıkarıldığında raporda
+  isimsiz kalmamalı. Teklik yalnızca AKTİF satırlarda, yani çıkarılan bir
+  kalem aynı adla geri eklenebiliyor.
+
+**`ledger_entries` henüz bu kategorilere bağlı DEĞİL.** `category_id` ayrı bir
+adım ve sebebi `RowPayloadColumnsTest`: gönderilen JSON sunucu kolonlarıyla
+birebir eşit olmak zorunda, yani o kolon eklendiği an Kotlin tarafı aynı
+commit'te değişmeli. Sıra `docs/kalan-isler.md`de.
 
 **Silme hiçbir istemci rolüne açık değil.** Uygulama zaten hiç `DELETE`
 göndermiyor: silme mezar taşıyla yapılıyor (`deleted_at_ms` doldurulur), yani
