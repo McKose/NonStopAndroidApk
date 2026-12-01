@@ -28,18 +28,29 @@ ek bir gider kalemi çıkabilir". Yani kategoriler kod değil **veri**.
 | Adım | Ne | Durum |
 |---|---|---|
 | 1 | `expense_categories` + `expense_items` tabloları, erişim kuralları, testler | **yapıldı**, canlıya uygulandı |
-| 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **sırada** |
-| 3 | `ledger_entries.category_id` + uygulamanın gider girişi iki seviyeli | sonra |
+| 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **yapıldı** |
+| 3 | Gider KAYDININ bu listeye bağlanması | **kapsamı belirlenmedi**, aşağıya bakın |
 
-**1. adım canlıda ve tohumlandı:** 11 ana kategori, 24 alt kalem — salon
-sahibinin verdiği listenin tamamı. Üçü sistem kategorisi (Üyelik, Market,
-Hakediş) ve silinemiyor, çünkü kodun yazdığı kayıtlar oraya gidiyor; adları
-değiştirilebiliyor. Gerekçelerin tamamı `supabase/README.md` → "Gider
-kategorileri".
+**İSTEK KARŞILANDI.** Salon sahibi listeyi bugün panelden düzenleyebiliyor:
+**Gider Kategorileri** sekmesi (Finans'ın yanında, ADMIN + MANAGER). Canlıda
+11 ana kategori, 24 alt kalem duruyor — verdiği listenin tamamı. Üçü sistem
+kategorisi (Üyelik, Market, Hakediş): silinemiyor çünkü kodun yazdığı kayıtlar
+oraya gidiyor, adları değiştirilebiliyor. Gerekçeler `supabase/README.md` →
+"Gider kategorileri".
 
-**Liste şu an panelde GÖRÜNMÜYOR.** Veri hazır ama onu gösteren/düzenleyen ekran
-2. adım. Yani bugün salon sahibi listeyi kendisi düzenleyemiyor — isteğin
-karşılandığı an 2. adım.
+**3. adım HENÜZ TANIMLI DEĞİL ve sebebi bir kapsam sorusu, teknik değil.**
+Liste var ama hiçbir gider kaydı ona bağlı değil; kayıtlar hâlâ eski 8 değerli
+`ledger_entries.category` kolonunu kullanıyor. Bağlamanın nereye yapılacağı
+şuna bağlı: **ayda bir girilen 25 sabit gideri kim, nereden yazacak?**
+
+- Telefondan yazılacaksa iş uygulamada: iki seviyeli seçim listesi, yani
+  tabloların senkronizasyona girmesi (Room varlıkları, `SyncTable`, şema
+  sürümü).
+- Panelden yazılacaksa iş bambaşka: panelin finans bölümü bugün **rapor**,
+  kayıt girişi yok (`kararlar.md` → "Panelin finans bölümü rapor, kayıt
+  dökümü değil") ve o kararın yeniden ele alınması gerekir.
+
+İkisi aynı işin iki yarısı değil, iki ayrı iş. Salon sahibine soruldu.
 
 **3. adımın ayrı olmasının sebebi teknik:** `RowPayloadColumnsTest` gönderilen
 JSON'un sunucu kolonlarıyla birebir eşit olmasını istiyor, yani
