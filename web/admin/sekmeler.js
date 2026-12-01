@@ -103,6 +103,22 @@ export const SEKME_VERISI = {
     tarihEtiketi: "Talep tarihi",
   },
 
+  // Gider kategorileri — salon sahibinin kendi düzenlediği liste (`0011`).
+  //
+  // `ozel: true` ve sebebi genel yolun yapamadığı şey: liste İKİ SEVİYELİ ve
+  // DÜZENLENEBİLİR. Genel yol tek tablodan düz bir tablo çiziyor; burada her
+  // ana kategorinin altında kendi kalemleri, her satırda "yeniden adlandır"
+  // ve "çıkar" var.
+  //
+  // `ara` ve `tarihAlani` YOK, bilinçli: arama genel yolun özelliği ve bu
+  // sekmede karşılığı olmayan bir şey (11 kategori, 24 kalem — hepsi tek
+  // ekranda). Tarih süzgeci ise anlamsız: liste bir ayın kayıtları değil,
+  // salonun kalıcı sözlüğü.
+  "gider-kategorileri": {
+    ozel: true,
+    okunanTablolar: ["expense_categories", "expense_items"],
+  },
+
   // Personel erişimi. Okuduğu iki tablo: kimlere hesap açılabileceği (`staff`)
   // ve kimin hâlihazırda yetkisi olduğu (`gym_users`).
   //

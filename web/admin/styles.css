@@ -363,3 +363,55 @@ button.ikincil {
   color: var(--soluk);
   background: color-mix(in srgb, var(--soluk) 12%, transparent);
 }
+
+/* ─── Gider kategorileri ────────────────────────────────────────────────────
+   `.kart` BİLEREK kullanılmıyor: o sınıf giriş kutusu için yazılmış
+   (`max-width: 420px; margin: 10vh auto`), yani listede her kategori
+   ekranın ortasında yüzen dar bir kutu olarak çıkıyordu ve aralarında
+   10vh boşluk kalıyordu. Bir liste böyle okunmuyor.
+
+   Asıl mesele hizalama değil HİYERARŞİ: ana kategori ile alt kalem aynı
+   hizada durduğunda iki seviyeli yapı — özelliğin tamamı — görünmez
+   oluyor. Ayrımı taşıyan şey `.gider-kalemler`in sol kenar çizgisi ve
+   girintisi. */
+.gider-kategori {
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  background: var(--yuzey);
+  border: 1px solid var(--kenar);
+  border-radius: 12px;
+}
+
+/* Satırın alt satıra kaymaması için: ad, "Kaydet" ve "Çıkar" tek hizada
+   duruyor. `flex-wrap` yine açık — dar ekranda kırılmak, taşmaktan iyi. */
+.gider-satir {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gider-kalemler {
+  margin-top: 10px;
+  padding-left: 16px;
+  border-left: 2px solid var(--kenar);
+}
+
+.gider-kalemler .gider-satir { margin-bottom: 8px; }
+
+/* Ana kategorinin adı alt kalemlerden daha ağır: girinti tek başına
+   yeterli değil, satırın kendisi de hangi seviyede olduğunu söylemeli.
+
+   Girdi, satırın DOĞRUDAN çocuğu değil: `display: contents` taşıyan bir
+   `span` içinde (o sarmal olmadan "Çıkar" ayrı satıra düşüyor). Bu yüzden
+   `> input` değil, soy seçici. İlk yazımda `>` kullanılmıştı ve kural ölü
+   kalmıştı — ekran görüntüsünde ad kalın çıkmayınca fark edildi.
+   `.gider-kalemler` ise `.gider-kategori`nin çocuğu olduğundan ilk seçici
+   yalnızca BAŞLIK satırını yakalıyor, alt kalemleri değil. */
+.gider-kategori > .gider-satir input { width: 280px; font-weight: 600; }
+.gider-kalemler input { width: 240px; font-weight: 400; }
+
+/* `form`un genel `margin-top: 22px` değeri burada fazla: ekleme kutusu
+   ait olduğu listeden kopuk görünüyordu. */
+.gider-kategori form,
+form.gider-ekle { margin-top: 10px; }

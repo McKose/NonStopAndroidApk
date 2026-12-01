@@ -370,6 +370,59 @@ const TALEPLER = [
   },
 ];
 
+// Gider kategorileri — önizlemenin GÖSTERMESİ GEREKEN dört hâl:
+//
+//   1. sistem kategorisi (çıkarma düğmesi YOK, yeniden adlandırma var),
+//   2. alt kalemi olan normal kategori (çıkarma düğmesi engelli, sebebini
+//      söylüyor),
+//   3. BOŞ kategori (çıkarma düğmesi gerçekten çalışıyor),
+//   4. arşivlenmiş kalem (listede GÖRÜNMEMELİ).
+//
+// Dördüncüsü olmadan önizleme, arşiv süzgecinin çalıştığını gösteremezdi —
+// ve o süzgecin kırılması sessiz: çıkarılmış kalem listeye geri gelir.
+const GIDER_KATEGORILERI = [
+  {
+    id: "gk-hakedis", tenant_id: "demo", name: "Hakediş",
+    system_code: "COMMISSION", sort_order: 10,
+    created_at_ms: simdi - 30 * GUN, updated_at_ms: simdi - 30 * GUN,
+    deleted_at_ms: null,
+  },
+  {
+    id: "gk-personel", tenant_id: "demo", name: "Personel ve yasal",
+    system_code: null, sort_order: 20,
+    created_at_ms: simdi - 30 * GUN, updated_at_ms: simdi - 30 * GUN,
+    deleted_at_ms: null,
+  },
+  {
+    id: "gk-pazarlama", tenant_id: "demo", name: "Pazarlama",
+    system_code: null, sort_order: 30,
+    created_at_ms: simdi - 30 * GUN, updated_at_ms: simdi - 30 * GUN,
+    deleted_at_ms: null,
+  },
+];
+
+const GIDER_KALEMLERI = [
+  {
+    id: "gi-maaslar", tenant_id: "demo", category_id: "gk-personel",
+    name: "Maaşlar", sort_order: 10,
+    created_at_ms: simdi - 30 * GUN, updated_at_ms: simdi - 30 * GUN,
+    deleted_at_ms: null,
+  },
+  {
+    id: "gi-musavir", tenant_id: "demo", category_id: "gk-personel",
+    name: "Mali müşavir", sort_order: 20,
+    created_at_ms: simdi - 30 * GUN, updated_at_ms: simdi - 30 * GUN,
+    deleted_at_ms: null,
+  },
+  // Çıkarılmış: önizlemede görünmemeli.
+  {
+    id: "gi-eski", tenant_id: "demo", category_id: "gk-personel",
+    name: "Eski danışmanlık", sort_order: 30,
+    created_at_ms: simdi - 60 * GUN, updated_at_ms: simdi - 5 * GUN,
+    deleted_at_ms: simdi - 5 * GUN,
+  },
+];
+
 const TABLOLAR = {
   gym_members: UYELER,
   gym_packages: PAKETLER,
@@ -384,6 +437,8 @@ const TABLOLAR = {
   announcements: DUYURULAR,
   member_accounts: UYE_HESAPLARI,
   member_link_requests: KAYIT_ISTEKLERI,
+  expense_categories: GIDER_KATEGORILERI,
+  expense_items: GIDER_KALEMLERI,
 };
 
 /**
