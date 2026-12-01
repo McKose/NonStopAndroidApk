@@ -145,7 +145,7 @@ test("panele özgü bölümler sınırlı ve gerekçeli", () => {
 
   assert.deepEqual(
     ozel,
-    ["duyurular", "personel-erisim", "talepler", "uye-hesaplari"],
+    ["duyurular", "gider-kategorileri", "personel-erisim", "talepler", "uye-hesaplari"],
     "Panele özgü bölümlerin listesi değişmiş. Yeni bir bölüm gerçekten " +
       "uygulamada karşılığı olmayan bir bölüm mü, yoksa eşleşme mi unutuldu?",
   );
@@ -170,16 +170,27 @@ test("panele özgü bölümlerin rolleri sunucudaki kuralla aynı", () => {
   const kaynak = {
     "0005": migrasyon("0005_public_site_and_member_access.sql"),
     "0006": migrasyon("0006_member_signup_and_storage.sql"),
+    "0011": migrasyon("0011_gider_kategorileri.sql"),
   };
 
   // `uye-hesaplari` sekmesi İKİ kurala birden bağlı: hesabı bağlamak
   // (`member_accounts_insert`) ve isteği işaretlemek
   // (`link_requests_staff_update`). İkisi de aynı düğmenin arkasında, yani
   // ikisi de aynı rol kümesini istemeli — biri gevşerse düğme yarım çalışırdı.
+  //
+  // `gider-kategorileri` DÖRT kurala bağlı ve bu liste bir şeyi fazladan
+  // sınıyor: `select` kuralları da burada, çünkü o sekmede görünürlük ile
+  // yazabilirlik AYNI küme olmak zorunda (`roller.js`de yazılı karar).
+  // Yalnızca `insert` sınanırsa biri ileride okumayı eğitmene açar, sekme
+  // eğitmene görünmediği için kimse fark etmez ve karar sessizce bozulur.
   for (const [sekme, kuralAdi, dosya] of [
     ["duyurular", "announcements_insert", "0005"],
     ["uye-hesaplari", "member_accounts_insert", "0005"],
     ["uye-hesaplari", "link_requests_staff_update", "0006"],
+    ["gider-kategorileri", "expense_categories_staff_select", "0011"],
+    ["gider-kategorileri", "expense_categories_staff_insert", "0011"],
+    ["gider-kategorileri", "expense_items_staff_select", "0011"],
+    ["gider-kategorileri", "expense_items_staff_insert", "0011"],
   ]) {
     const sql = kaynak[dosya];
     const bas = sql.indexOf(`create policy ${kuralAdi}`);

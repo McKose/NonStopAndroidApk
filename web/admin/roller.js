@@ -56,6 +56,23 @@ export const SEKME_ROLLERI = {
   // reddedilir.
   talepler: ["ADMIN", "MANAGER", "TRAINER"],
 
+  // ADMIN + MANAGER, eğitmen YOK — ve `talepler`den tam bu noktada ayrılıyor.
+  //
+  // Sebebi sunucudaki kural: `0011` bu iki tabloda OKUMAYI da
+  // `user_gym_ids_with_role(['ADMIN','MANAGER'])` ile sınırlıyor, çünkü
+  // eğitmen finans ekranını hiç görmüyor (`RoleAccess.FINANCE.visibleTo`).
+  // Depoda okuma normalde role göre bölünmüyor; bu bilinçli istisna ve
+  // gerekçesi `supabase/README.md` → "Kim neyi yazabilir".
+  //
+  // Eğitmene gösterilseydi sekme BOŞ açılırdı: sunucu 0 satır döndürür,
+  // panel "henüz kategori yok" der ve kullanıcı var olmayan bir arızayı
+  // kovalardı.
+  //
+  // `TALEP_YAZMA_ROLLERI` gibi ayrı bir yazma kapısı BU SEKMEDE YOK ve bu da
+  // bilinçli: burada görünürlük ile yazabilirlik AYNI küme. Ayrı bir sabit
+  // eklemek, hiçbir şeyi ayırmayan bir dolaylılık olurdu.
+  "gider-kategorileri": ["ADMIN", "MANAGER"],
+
   // YALNIZCA ADMIN — duyurular/üye-hesapları gibi MANAGER'a da açılmadı.
   //
   // Bu bölüm kimin uygulamaya girebileceğine ve hangi yetkiyle gireceğine
@@ -93,6 +110,12 @@ export const PANEL_OZEL_GEREKCE = {
     "kaynağı web: formu dolduran kişinin hesabı bile yok. Uygulamaya " +
     "eklenebilir ama ayrı bir karar; bugün talebi gören ve arayan kişi " +
     "panelin başında duruyor.",
+  "gider-kategorileri":
+    "Gider kategorilerinin DÜZENLENDİĞİ yer. Uygulama bu listeyi KULLANACAK " +
+    "(gider girişinde seçilecek) ama düzenlemeyecek: listeyi kurmak ayda bir " +
+    "yapılan, klavye ve geniş ekran isteyen bir iş, telefonda yapılacak bir " +
+    "şey değil. Yani ayrı bir ekran değil, ayrı bir YER — ve bu, " +
+    "`uye-hesaplari` ile aynı gerekçe.",
 };
 
 /**
@@ -123,6 +146,7 @@ export const SEKME_HEDEFI = {
   "uye-hesaplari": PANEL_OZEL,
   "personel-erisim": PANEL_OZEL,
   talepler: PANEL_OZEL,
+  "gider-kategorileri": PANEL_OZEL,
 };
 
 /**

@@ -49,6 +49,13 @@ import {
 } from "./davet.js";
 import { SIFRE_EN_AZ_UZUNLUK, sifreyiDogrula, sifreHataMesaji } from "./sifre.js";
 import { SEKME_VERISI } from "./sekmeler.js";
+import {
+  giderAdiniDogrula,
+  giderAgaci,
+  kategoriCikarilabilir,
+  arsivGovdesi,
+  adGovdesi,
+} from "./gider.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -279,6 +286,7 @@ const CIZIMLER = {
   personel: { ciz: personeliCiz },
   finans: { ciz: finansiCiz },
   talepler: { ozel: talepleriYukle },
+  "gider-kategorileri": { ozel: giderKategorileriYukle },
   duyurular: { ozel: duyurulariYukle },
   "uye-hesaplari": { ozel: uyeHesaplariYukle },
   "personel-erisim": { ozel: personelErisimYukle },
@@ -811,6 +819,341 @@ function hakedisYaz(basisPoints) {
 }
 
 // ─── Duyurular ──────────────────────────────────────────────────────────────
+
+/**
+ * Gider kategorileri: salon sahibinin KENDİ düzenlediği iki seviyeli liste.
+ *
+ * ### Neden panelde, uygulamada değil
+ * Listeyi kurmak ayda bir yapılan, klavye ve geniş ekran isteyen bir iş.
+ * Uygulama bu listeyi KULLANACAK (gider girişinde seçilecek) ama
+ * düzenlemeyecek. Gerekçe `roller.js` → `PANEL_OZEL_GEREKCE`.
+ *
+ * ### Her işlem TEK SATIRLIK yazma
+ * Panelde işlem bütünlüğü yok. Bir kategoriyi alt kalemleriyle birlikte
+ * çıkarmak çok satırlık bir yazma olurdu ve ikincisi düşerse yarı arşivlenmiş
+ * bir kategori kalırdı — kullanıcının göremeyeceği bir hâl. Bu yüzden dolu
+ * bir kategori çıkarılamıyor; gerekçe `gider.js` → `kategoriCikarilabilir`.
+ */
+async function giderKategorileriYukle(ad) {
+  const [katSonuc, kalSonuc] = await Promise.all([
+    istemci.oku("expense_categories", { order: "sort_order.asc" }),
+    istemci.oku("expense_items", { order: "sort_order.asc" }),
+  ]);
+
+  for (const sonuc of [katSonuc, kalSonuc]) {
+    if (sonuc.tur === "oturumsuz") {
+      hataYaz("giris-hata", "Oturumunuzun süresi doldu, tekrar giriş yapın.");
+      return goster("giris");
+    }
+    if (sonuc.tur !== "tamam") return hataYaz("panel-hata", sonuc.mesaj);
+  }
+  if (ad !== aktifSekme) return;
+
+  const kategoriler = katSonuc.satirlar;
+  const kalemler = kalSonuc.satirlar;
+
+  const kap = document.createElement("div");
+
+  const aciklama = document.createElement("p");
+  aciklama.className = "alt";
+  aciklama.textContent =
+    "Gider girişinde seçilecek liste. Ana kategori ekleyip altına kalem " +
+    "yazabilirsiniz; çıkardığınız bir kalem geçmiş kayıtlarda adıyla durmaya " +
+    "devam eder.";
+  kap.appendChild(aciklama);
+
+  kap.appendChild(yeniKategoriFormu(kategoriler));
+
+  const agac = giderAgaci(kategoriler, kalemler);
+  if (agac.length === 0) {
+    const bos = document.createElement("p");
+    bos.className = "alt";
+    bos.textContent = "Henüz kategori yok. Yukarıdaki formla ekleyebilirsiniz.";
+    kap.appendChild(bos);
+  } else {
+    for (const kategori of agac) {
+      kap.appendChild(kategoriKarti(kategori, kategoriler, kalemler));
+    }
+  }
+
+  $("icerik").appendChild(kap);
+}
+
+/** Yeni ana kategori formu. */
+function yeniKategoriFormu(kategoriler) {
+  return adEklemeFormu({
+    baslik: "Yeni ana kategori",
+    yerTutucu: "Örn. Yazılım ve lisans",
+    kardesler: kategoriler,
+    govdeYap: (adi) => ({
+      tablo: "expense_categories",
+      govde: { name: adi, system_code: null },
+    }),
+  });
+}
+
+/** Bir ana kategori ve altındaki kalemler. */
+function kategoriKarti(kategori, kategoriler, kalemler) {
+  const kart = document.createElement("div");
+  kart.className = "gider-kategori";
+
+  const ust = document.createElement("div");
+  ust.className = "gider-satir";
+  ust.appendChild(adSatiri(kategori, "expense_categories", kategoriler));
+  ust.appendChild(kategoriCikarDugmesi(kategori, kalemler));
+  kart.appendChild(ust);
+
+  if (kategori.system_code) {
+    const not = document.createElement("p");
+    not.className = "alt";
+    not.textContent =
+      "Uygulamanın kendi kayıtları bu kategoriye yazılıyor; çıkarılamaz. " +
+      "Adını değiştirebilirsiniz.";
+    kart.appendChild(not);
+  }
+
+  // Alt kalemler ve ekleme kutusu AYNI girintili blokta. Blok her zaman var,
+  // kategori boş olsa da: girintili kutu "bu kategorinin kalemleri" demek ve
+  // yeni kalem de oraya giriyor. Ekleme kutusu dışarıda dursaydı hangi
+  // kategoriye ekleyeceği belirsiz görünürdü.
+  const liste = document.createElement("div");
+  liste.className = "gider-kalemler";
+
+  if (kategori.kalemler.length === 0) {
+    const bos = document.createElement("p");
+    bos.className = "alt";
+    bos.textContent = "Alt kalem yok.";
+    liste.appendChild(bos);
+  }
+
+  for (const kalem of kategori.kalemler) {
+    const satir = document.createElement("div");
+    satir.className = "gider-satir";
+    // Kardeşler YALNIZCA bu kategorinin kalemleri: teklik kategori içinde
+    // geçerli, çünkü "Su" hem Fatura hem İkram altında anlamlı (sunucudaki
+    // tekil indeks de `category_id`yi içeriyor).
+    satir.appendChild(adSatiri(kalem, "expense_items", kategori.kalemler));
+    satir.appendChild(kalemCikarDugmesi(kalem));
+    liste.appendChild(satir);
+  }
+
+  liste.appendChild(adEklemeFormu({
+    baslik: null,
+    yerTutucu: "Yeni alt kalem",
+    kardesler: kategori.kalemler,
+    govdeYap: (adi) => ({
+      tablo: "expense_items",
+      govde: { name: adi, category_id: kategori.id },
+    }),
+  }));
+
+  kart.appendChild(liste);
+  return kart;
+}
+
+/**
+ * Adı DÜZENLENEBİLİR gösteren satır: girdi + "Kaydet".
+ *
+ * "Yeniden adlandır" düğmesine basıp girdiyi sonradan açmak yerine girdi
+ * doğrudan açık; "Kaydet" ise ad değişene kadar PASİF. Böylece tek bir durum
+ * var (açık girdi) ve kazara kaydetme de mümkün değil.
+ */
+function adSatiri(satir, tablo, kardesler) {
+  // `contents`: sarmalın kendisi düzen kutusu OLUŞTURMUYOR, çocukları
+  // doğrudan `.gider-satir`ın flex akışına giriyor. Normal bir `span`
+  // olsaydı ad+Kaydet tek bir öge sayılır ve "Çıkar" onların yanına değil,
+  // dar ekranda ayrı satıra düşerdi — ilk denemede tam bu oldu.
+  const sarmal = document.createElement("span");
+  sarmal.style.display = "contents";
+
+  const girdi = document.createElement("input");
+  girdi.type = "text";
+  girdi.value = satir.name;
+  girdi.setAttribute("aria-label", "Ad");
+  // Sunucudaki `check` ile aynı sınır; tarayıcı fazlasını hiç yazdırmıyor.
+  girdi.maxLength = 60;
+
+  const kaydet = document.createElement("button");
+  kaydet.className = "ikincil";
+  kaydet.textContent = "Kaydet";
+  kaydet.disabled = true;
+
+  const durum = document.createElement("span");
+  durum.className = "alt";
+
+  girdi.addEventListener("input", () => {
+    kaydet.disabled = girdi.value === satir.name;
+    durum.textContent = "";
+  });
+
+  kaydet.addEventListener("click", async () => {
+    const kontrol = giderAdiniDogrula(girdi.value, {
+      kardesler,
+      haricTut: satir.id,
+    });
+    if (!kontrol.gecerli) {
+      durum.textContent = kontrol.mesaj;
+      return;
+    }
+
+    kaydet.disabled = true;
+    durum.textContent = "Kaydediliyor…";
+
+    const sonuc = await istemci.yaz(
+      tablo,
+      adGovdesi(kontrol.ad),
+      `id=eq.${encodeURIComponent(satir.id)}`,
+    );
+    if (sonuc.tur === "tamam") return sekmeYukle(aktifSekme);
+
+    kaydet.disabled = false;
+    durum.textContent = sonuc.mesaj ?? "Kaydedilemedi.";
+  });
+
+  sarmal.append(girdi, kaydet, durum);
+  return sarmal;
+}
+
+/** Ana kategoriyi çıkarma düğmesi — sistem ve dolu kategorilerde pasif. */
+function kategoriCikarDugmesi(kategori, kalemler) {
+  const karar = kategoriCikarilabilir(kategori, kalemler);
+
+  // Sistem kategorisinde düğme HİÇ gösterilmiyor: pasif bir düğme "bir gün
+  // olabilir" diyor, oysa burada olmayacak. Sebebi kartın altındaki notta.
+  if (karar.sebep === "sistem") return document.createTextNode("");
+
+  const dugme = document.createElement("button");
+  dugme.className = "ikincil";
+  dugme.textContent = "Çıkar";
+
+  if (!karar.olur) {
+    // Pasif ama GÖRÜNÜR, ve sebebi `title`da: düğmeyi gizlemek "bu kategori
+    // hiç çıkarılamaz" izlenimi verirdi, oysa alt kalemler çıkınca çıkabilir.
+    dugme.disabled = true;
+    dugme.title = karar.mesaj;
+    const not = document.createElement("span");
+    not.className = "alt";
+    not.textContent = `${karar.adet} alt kalem var`;
+    const sarmal = document.createElement("span");
+    sarmal.style.display = "contents";
+    sarmal.append(dugme, not);
+    return sarmal;
+  }
+
+  dugme.addEventListener("click", async () => {
+    if (!globalThis.confirm(
+      `"${kategori.name}" listeden çıkarılsın mı? Geçmiş gider kayıtları ` +
+      "etkilenmiyor; kategori yalnızca seçim listesinden kalkıyor.",
+    )) return;
+
+    dugme.disabled = true;
+    const sonuc = await istemci.yaz(
+      "expense_categories",
+      arsivGovdesi(),
+      `id=eq.${encodeURIComponent(kategori.id)}`,
+    );
+    if (sonuc.tur === "tamam") return sekmeYukle(aktifSekme);
+    dugme.disabled = false;
+    hataYaz("panel-hata", sonuc.mesaj ?? "Çıkarılamadı.");
+  });
+
+  return dugme;
+}
+
+/** Alt kalemi çıkarma düğmesi. */
+function kalemCikarDugmesi(kalem) {
+  const dugme = document.createElement("button");
+  dugme.className = "ikincil";
+  dugme.textContent = "Çıkar";
+
+  dugme.addEventListener("click", async () => {
+    if (!globalThis.confirm(
+      `"${kalem.name}" listeden çıkarılsın mı? Geçmiş gider kayıtları ` +
+      "etkilenmiyor.",
+    )) return;
+
+    dugme.disabled = true;
+    const sonuc = await istemci.yaz(
+      "expense_items",
+      arsivGovdesi(),
+      `id=eq.${encodeURIComponent(kalem.id)}`,
+    );
+    if (sonuc.tur === "tamam") return sekmeYukle(aktifSekme);
+    dugme.disabled = false;
+    hataYaz("panel-hata", sonuc.mesaj ?? "Çıkarılamadı.");
+  });
+
+  return dugme;
+}
+
+/**
+ * Tek alanlı "ekle" formu — ana kategori ve alt kalem için ortak.
+ *
+ * İkisi yalnızca hedef tabloda ve gövdedeki bir alanda ayrılıyor; iki ayrı
+ * form yazmak o farkı görünmez kılan bir kopya olurdu.
+ */
+function adEklemeFormu({ baslik, yerTutucu, kardesler, govdeYap }) {
+  const form = document.createElement("form");
+  form.className = "gider-satir gider-ekle";
+
+  if (baslik) {
+    const b = document.createElement("h2");
+    b.textContent = baslik;
+    b.style.width = "100%";
+    b.style.margin = "0";
+    form.appendChild(b);
+  }
+
+  const girdi = document.createElement("input");
+  girdi.type = "text";
+  girdi.placeholder = yerTutucu;
+  girdi.setAttribute("aria-label", yerTutucu);
+  girdi.maxLength = 60;
+
+  const dugme = document.createElement("button");
+  dugme.type = "submit";
+  dugme.className = "ikincil";
+  dugme.textContent = "Ekle";
+
+  const durum = document.createElement("span");
+  durum.className = "alt";
+
+  form.append(girdi, dugme, durum);
+
+  form.addEventListener("submit", async (olay) => {
+    olay.preventDefault();
+    if (dugme.disabled) return;
+
+    const kontrol = giderAdiniDogrula(girdi.value, { kardesler });
+    if (!kontrol.gecerli) {
+      durum.textContent = kontrol.mesaj;
+      return;
+    }
+
+    dugme.disabled = true;
+    durum.textContent = "Ekleniyor…";
+
+    const simdi = Date.now();
+    const { tablo, govde } = govdeYap(kontrol.ad);
+    const sonuc = await istemci.yaz(tablo, {
+      // Kimlik istemcide üretiliyor; tablolar `text primary key` ve panelin
+      // duyuru formunda da desen bu.
+      id: `gider-${simdi}-${Math.random().toString(36).slice(2, 8)}`,
+      tenant_id: aktifTenant,
+      sort_order: 0,
+      created_at_ms: simdi,
+      updated_at_ms: simdi,
+      ...govde,
+    });
+
+    dugme.disabled = false;
+
+    if (sonuc.tur === "tamam") return sekmeYukle(aktifSekme);
+    durum.textContent = sonuc.mesaj ?? "Eklenemedi.";
+  });
+
+  return form;
+}
 
 /**
  * Duyurular: herkese açık sitenin etkinlik vitrinini besleyen bölüm.

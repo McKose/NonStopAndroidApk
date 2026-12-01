@@ -213,6 +213,18 @@ export class SupabaseClient {
    * isteğini personel yalnızca "bağlandı/reddedildi" olarak işaretliyor. İş
    * kuralı yok, erişim kararı var.)
    *
+   * (`contact_requests` aynı sebeple: durumu "arandı/kapandı" olarak
+   * işaretlemek bir takip notu, hesaplanan bir şey değil.)
+   *
+   * (`expense_categories` ve `expense_items` da bu listede ve bu tabloların
+   * ölçütü karşılaması en kolay olanı: taşıdıkları şey ad, sıra ve arşiv
+   * damgası — uygulamanın hesapladığı hiçbir değer yok. Uygulama bu listeyi
+   * OKUYACAK, ama listeyi kurmak panelin işi. Kopyalanan kural yok.
+   *
+   * Yine de bir kural var ve o SUNUCUDA: sistem kategorisi arşivlenemiyor
+   * (`0011`deki `check`). Panel o satırda çıkarma düğmesini hiç göstermiyor,
+   * yani ikisi aynı şeyi söylüyor — ama yetkili taraf sunucu.)
+   *
    * @param {string} tablo hedef tablo
    * @param {object} govde yazılacak alanlar
    * @param {?string} eslesme `id=eq.xxx` gibi bir süzgeç; verilirse GÜNCELLEME

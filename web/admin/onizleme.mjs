@@ -65,6 +65,7 @@ export const BIRLESTIRILEN = [
   "stok.js",
   "davet.js",
   "sifre.js",
+  "gider.js",
   "demo.js",
   "app.js",
 ];
