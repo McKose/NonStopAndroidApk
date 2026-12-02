@@ -15,7 +15,7 @@ ama **tanımlıymış**. Bu daha sinsi bir hata — eksik sanılan bir ayar, asl
 çalışan bir akışı "zaten bozuk" sandırıyor. Bir maddenin durumu belgeden
 değil, kaynağından doğrulanmalı.
 
-Son gözden geçirme: 1 Aralık 2026, `master` (`e1a2ef7`).
+Son gözden geçirme: 2 Aralık 2026, `master` (`d6be0fd`).
 
 ---
 
@@ -35,8 +35,8 @@ ek bir gider kalemi çıkabilir". Yani kategoriler kod değil **veri**.
 |---|---|---|
 | 1 | `expense_categories` + `expense_items` tabloları, erişim kuralları, testler | **yapıldı**, canlıya uygulandı |
 | 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **yapıldı** |
-| 3a | `ledger_entries` kolonları + uygulama tarafı eşitliği | **yapıldı** |
-| 3b | Panelde gider girişi formu + raporun yeni kategoriye göre kırılması | **yapıldı** |
+| 3a | `ledger_entries` kolonları + uygulama tarafı eşitliği | **yapıldı**, canlıya uygulandı |
+| 3b | Panelde gider girişi formu + raporun yeni kategoriye göre kırılması | **yapıldı**, yayında |
 
 **İSTEK KARŞILANDI.** Salon sahibi listeyi bugün panelden düzenleyebiliyor:
 **Gider Kategorileri** sekmesi (Finans'ın yanında, ADMIN + MANAGER). Canlıda
