@@ -217,19 +217,42 @@ begin
     -- 9) Beyan yalnızca eklenen: kendi beyanını bile değiştiremiyor.
     --
     -- Beyan bir geçmiş. Üye dün söylediğini silememeli; düzeltme yeni satırla.
+    --
+    -- ### İddia HATA SINIFINA değil, SONUCA bakıyor
+    --
+    -- İlk yazımda yalnızca `insufficient_privilege` kabul ediliyordu, yani
+    -- test "rolün yetkisi yok" diyordu. Bu YERELDE doğruydu ve CANLIDA
+    -- değildi: Supabase'in varsayılan yetkileri `authenticated`a bu tabloda
+    -- `UPDATE` veriyor. Canlıda koruyan şey yetki katmanı değil, `UPDATE`
+    -- kuralının HİÇ OLMAMASI — kural eşleşmeyince güncelleme sıfır satırı
+    -- etkiliyor ve hata da fırlatmıyor.
+    --
+    -- Yani test geçiyordu ama kanıtladığı şey canlıda yanlıştı; gerçekte
+    -- çalışan katmanı hiç sınamamıştı. (Fark, `00_auth_stub.sql` varsayılan
+    -- yetkileri taklit etmeye başlayınca ortaya çıktı — 02.12.2026.)
+    --
+    -- Doğru iddia her iki katman için de aynı: SATIR DEĞİŞMEMİŞ olmalı.
+    -- Hangi katmanın engellediği testin işi değil; engellenmiş olması onun işi.
     begin
         update public.member_health_updates set conditions = 'değişti' where id = 'm30-beyan-1';
-        raise exception 'GÜVENLİK AÇIĞI: sağlık beyanı değiştirilebiliyor';
     exception
-        when insufficient_privilege then null;  -- beklenen
+        when insufficient_privilege then null;  -- yetki katmanı engelledi
     end;
+    if exists (select 1 from public.member_health_updates
+                where id = 'm30-beyan-1' and conditions = 'değişti') then
+        raise exception 'GÜVENLİK AÇIĞI: sağlık beyanı değiştirilebiliyor';
+    end if;
 
     begin
         delete from public.member_health_updates where id = 'm30-beyan-1';
-        raise exception 'GÜVENLİK AÇIĞI: sağlık beyanı silinebiliyor';
     exception
-        when insufficient_privilege then null;  -- beklenen
+        when insufficient_privilege then null;  -- yetki katmanı engelledi
     end;
+    -- Satır hâlâ görünüyor olmalı. Üye kendi beyanını okuyabiliyor (md. 10),
+    -- dolayısıyla "göremediği için yok sanma" durumu yok.
+    if not exists (select 1 from public.member_health_updates where id = 'm30-beyan-1') then
+        raise exception 'GÜVENLİK AÇIĞI: sağlık beyanı silinebiliyor';
+    end if;
 
     -- 10) Kendi beyanını okuyabiliyor, başkasının beyanını okuyamıyor.
     select count(*) into görünen from public.member_health_updates;

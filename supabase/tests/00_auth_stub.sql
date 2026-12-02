@@ -26,6 +26,26 @@ begin
 end
 $$;
 
+-- Supabase'in VARSAYILAN YETKİLERİ de taklit ediliyor — ve bu satır, bu
+-- depodaki en pahalı körlüğü kapatıyor.
+--
+-- Gerçek projede `public` şemasında `alter default privileges` tanımlı:
+-- `postgres`in yarattığı her tablo üç role de bütün ayrıcalıklarla
+-- (`arwdDxtm` — `TRUNCATE` dahil) açılıyor. Yerel testte bu yoktu, yani tablo
+-- yalnızca migrasyonun AÇIKÇA verdiği yetkilerle doğuyordu.
+--
+-- Sonuç: yerel ve canlı yetki tabloları birbirinden farklıydı ve fark TEK
+-- YÖNLÜYDÜ — canlı her zaman daha genişti. Bir migrasyon `revoke` yazmayı
+-- unuttuğunda yerel test bunu göremiyordu, çünkü yerelde verilmemiş bir
+-- yetkiyi geri almaya gerek yok. Aynı hata beş kez yapıldı (`0004`, `0008`,
+-- `0009`, `0010`, `0011`) ve beşinde de testler yeşil kaldı; hatayı her
+-- seferinde canlıyı elle ölçmek ortaya çıkardı.
+--
+-- Bu satırla yerel veritabanı canlının yetki davranışını taşıyor: unutulan
+-- bir `revoke` artık `95_anon_yetki_test.sql`i düşürüyor.
+alter default privileges for role postgres in schema public
+    grant all on tables to anon, authenticated, service_role;
+
 create schema if not exists auth;
 
 create table if not exists auth.users (
