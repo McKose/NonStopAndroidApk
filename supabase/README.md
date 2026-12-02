@@ -28,13 +28,15 @@ yazılabileceğini söyler. İkincisi olmasaydı bir istemci başka salonun
 1. **Proje aç.** [supabase.com](https://supabase.com) üzerinden yeni bir proje
    oluşturun.
 
-2. **Şemayı uygulayın.** `migrations/` altındaki dosyaları **numara
-   sırasıyla** SQL Editor'de çalıştırın — bugün `0001`'den `0007`'ye kadar.
+2. **Şemayı uygulayın.** `migrations/` altındaki dosyaların **hepsini, numara
+   sırasıyla** SQL Editor'de çalıştırın.
 
    Sıra önemli: sonrakiler öncekilerin tablolarına dayanıyor. Dosyalar burada
-   tek tek sayılmıyor, çünkü sayılan bir liste yeni migrasyon eklendiğinde
-   sessizce eskiyor (nitekim eskimişti: `0005`–`0007` listede yoktu ve
-   kuruluma yeni başlayan biri eksik şema kurardı).
+   tek tek sayılmıyor ve son numara da yazılmıyor, çünkü sayılan bir liste yeni
+   migrasyon eklendiğinde sessizce eskiyor. Bu iki kez yaşandı: önce `0005`–
+   `0007` listede yoktu, sonra "bugün `0001`'den `0007`'ye kadar" diyen bu
+   cümle `0012`ye gelindiğinde eskimişti — ikisinde de kuruluma yeni başlayan
+   biri eksik şema kurardı. Dizindeki en büyük numara neyse, son dosya o.
 
    Hepsi tekrar çalıştırılabilir: emin değilseniz yeniden koşturun, zarar
    vermez. CI her koşuda hepsini **iki kez** uygulayarak bunu sınıyor.
@@ -407,10 +409,34 @@ sınandı (korumayı kaldırıp testin düştüğü görüldü):
   isimsiz kalmamalı. Teklik yalnızca AKTİF satırlarda, yani çıkarılan bir
   kalem aynı adla geri eklenebiliyor.
 
-**`ledger_entries` henüz bu kategorilere bağlı DEĞİL.** `category_id` ayrı bir
-adım ve sebebi `RowPayloadColumnsTest`: gönderilen JSON sunucu kolonlarıyla
-birebir eşit olmak zorunda, yani o kolon eklendiği an Kotlin tarafı aynı
-commit'te değişmeli. Sıra `docs/kalan-isler.md`de.
+**`ledger_entries` bu kategorilere `0012` ile bağlandı.** İki kolon, çünkü iki
+soru var: `category_id` raporun grupladığı başlık, `expense_item_id` satırın ne
+olduğu. İkisi de `null` olabiliyor ve olmak zorunda — kodun yazdığı kayıtlar
+(hakediş, market satışı, üyelik) bu listeden geçmiyor ve mevcut satırlar geriye
+dönük doldurulmadı: hangi eski kaydın hangi kaleme ait olduğunu bilen kimse yok
+ve tahminle doldurmak raporu yanlış yapardı. Rapor bu yüzden `category_id`
+doluysa onu, değilse eski `category` enum'ını kullanıyor; eski kolon
+kaldırılmadı, mevcut satırların tek etiketi o.
+
+Yabancı anahtarlar burada da **bileşik**, aynı gerekçeyle. `expense_items`e
+gereken `unique (id, tenant_id)` kısıtı `0011`de yoktu (o sırada ona bileşik
+anahtarla bağlanan kimse yoktu) ve `0012`de eklendi.
+
+İki kısıt daha geldi:
+
+- **Boş açıklama reddediliyor** (`btrim(description) <> ''`). Bu kural bugüne
+  kadar YALNIZCA Kotlin'de vardı (`LedgerRepository.record`); panel ikinci
+  istemci olunca kopyalanması gerekecekti. Kopyalanmadı, veritabanına taşındı —
+  artık iki istemci de aynı yerden alıyor ve ayrışacak bir kopya yok. Mevcut 34
+  satırda ihlal olmadığı canlıda ölçüldü.
+- **Alt kalem varsa ana kategori de zorunlu.** Tersi serbest (yalnızca ana
+  başlığa yazılan gider normal), ama kalemi olup başlığı olmayan satır raporun
+  hiçbir grubuna girmez ve toplamlar sessizce eksik çıkar.
+
+Uygulama tarafının eşitliği aynı commit'te: `LedgerEntryEntity` iki alan,
+Room sürümü 6→7, `MIGRATION_6_7`, `RowPayloads` ve `RowParsers`. Zorunlu,
+çünkü `RowPayloadColumnsTest` gönderilen JSON'un sunucu kolonlarıyla **birebir
+eşit** olmasını istiyor — kolonu ekleyip göndermemek de hata.
 
 **Silme hiçbir istemci rolüne açık değil.** Uygulama zaten hiç `DELETE`
 göndermiyor: silme mezar taşıyla yapılıyor (`deleted_at_ms` doldurulur), yani

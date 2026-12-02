@@ -42,6 +42,30 @@ data class LedgerEntryEntity(
 
     val category: LedgerCategory,
 
+    /**
+     * Salonun kendi gider listesindeki ana kategori (`expense_categories.id`).
+     *
+     * [category] sabit bir enum; bu ise salon sahibinin panelden düzenlediği
+     * liste. İkisi birlikte duruyor çünkü farklı şeyler yapıyorlar: enum kodun
+     * yazdığı kayıtları sınıflandırıyor (hakediş, market satışı, üyelik),
+     * bu kolon ise raporun gruplayacağı başlığı taşıyor.
+     *
+     * `null` olabilir ve olmak zorunda: kodun yazdığı kayıtlar bu listeden
+     * geçmiyor ve geçmiş kayıtlar geriye dönük doldurulmadı. Rapor doluysa
+     * bunu, değilse [category]yi kullanıyor.
+     */
+    val categoryId: String? = null,
+
+    /**
+     * Ana kategorinin altındaki kalem (`expense_items.id`) — "Mali müşavir".
+     *
+     * [categoryId] doluyken boş kalabilir: salon sahibi gideri yalnızca ana
+     * başlığa yazmak isteyebilir. Tersi — kalem dolu, ana kategori boş —
+     * anlamsız: kalemin hangi başlık altında sayılacağı bilinmezdi. Sunucu
+     * bunu kısıtla reddediyor (`ledger_entries_kalem_kategorisiz_olamaz`).
+     */
+    val expenseItemId: String? = null,
+
     /** Kuruş cinsinden, **daima pozitif**. */
     val amountMinor: Long,
 

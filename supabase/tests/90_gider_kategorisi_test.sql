@@ -25,9 +25,19 @@
 -- yer) HEM de canlı Supabase projesinde doğru olmak zorunda — `60`ın başında
 -- yazılı gerekçeyle.
 --
--- Bu dosyadaki dört koruma MUTASYONLA sınandı (30.11.2026): her biri
--- migrasyondan tek tek kaldırıldı ve testin düştüğü görüldü. Geçen bir test,
--- koruduğunu sandığı şeyi gerçekten koruduğunu kanıtlamıyor.
+-- Buradaki korumalar MUTASYONLA sınandı — `0011`in dördü (30.11.2026),
+-- `0012`nin altısı (01.12.2026): her biri migrasyondan tek tek kaldırıldı ve
+-- testin düştüğü görüldü. Geçen bir test, koruduğunu sandığı şeyi gerçekten
+-- koruduğunu kanıtlamıyor.
+--
+-- `0012`de bu tam olarak işe yaradı. Bölüm 5h ilk yazımında alt kalemleri olan
+-- bir kategoriyi siliyordu ve geçiyordu; mutasyon, geçme sebebinin
+-- `ledger_entries` değil `expense_items`in kendi yabancı anahtarı olduğunu
+-- gösterdi. Test o yüzden alt kalemi olmayan bir kategoriye taşındı.
+--
+-- Mutasyonların ayrı ayrı TEMİZ veritabanlarında koşması şart: aynı veritabanı
+-- yeniden kullanıldığında ilk test dosyası çift kayıt hatasıyla patlıyor, altı
+-- mutasyon da "düştü" görünüyor ve hiçbiri sınanmamış oluyor.
 -- ---------------------------------------------------------------------------
 
 -- İki salon: tek salonla "yalnızca kendi salonunu görüyor" iddiası sınanamaz.
@@ -251,5 +261,161 @@ begin
             'kayıtları etiketini kaybeder';
     end if;
     raise notice 'Arşivlenen kalem satır olarak duruyor — geçmişin etiketi korunuyor.';
+end
+$$;
+
+-- ─── 5. Defter kaydının kategoriye bağlanması (`0012`) ─────────────────────
+-- `0012`nin sınandığı yer. Buradaki iddialar iki şeyi koruyor:
+--
+--   1. Panel artık deftere yazıyor; yazdığı satır BAŞKA salonun kategorisine
+--      bağlanamamalı. Bölüm 4c'nin aynısı, ama bu kez `ledger_entries`ten.
+--   2. Boş açıklama. Bu kural bugüne kadar YALNIZCA Kotlin'de vardı
+--      (`LedgerRepository.record`); panel ikinci istemci olunca kuralın
+--      kopyalanması gerekiyordu. Kopyalanmadı, veritabanına taşındı — bu test
+--      kuralın gerçekten orada olduğunu söylüyor.
+--
+-- Bölüm 4'ten SONRA, çünkü o bölüm `90-a-musavir`i arşivliyor ve 5f tam olarak
+-- arşivlenmiş bir kaleme bağlanabildiğini sınıyor.
+do $$
+begin
+    -- 5a. Kendi salonunun kategorisi ve kalemi: kabul.
+    insert into public.ledger_entries
+        (id, tenant_id, type, category, amount_minor, payment_method,
+         category_id, expense_item_id, description, occurred_at_ms, created_at_ms)
+    values ('90-defter-1', '90000000-0000-0000-0000-000000000001', 'EXPENSE', 'OTHER',
+            450000, 'CASH', '90-a-dis-hizmet', '90-a-ilaclama',
+            'Eylül ilaçlama', 300, 300);
+    raise notice 'Defter kaydı kendi salonunun kategori ve kalemine bağlanıyor — doğru.';
+
+    -- 5b. Salon A'nın defter kaydı salon B'nin kategorisine bağlanamaz.
+    --
+    -- Satır bazlı güvenlik bunu YAKALAMIYOR: kaydın `tenant_id`si A ve A'nın
+    -- kuralından geçiyor, hedef kategori de B'nin kuralından. Yakalayan şey
+    -- yabancı anahtarın bileşik olması.
+    begin
+        insert into public.ledger_entries
+            (id, tenant_id, type, category, amount_minor, payment_method,
+             category_id, description, occurred_at_ms, created_at_ms)
+        values ('90-defter-sizma', '90000000-0000-0000-0000-000000000001', 'EXPENSE', 'OTHER',
+                1000, 'CASH', '90-b-pazarlama', 'Sızdırılmış gider', 300, 300);
+        raise exception
+            'Salon A''nın defter kaydı salon B''nin kategorisine bağlandı; '
+            'bileşik yabancı anahtar bunu engellemeliydi';
+    exception when foreign_key_violation then
+        raise notice 'Defterde salonlar arası bağlama engellendi — doğru.';
+    end;
+
+    -- 5c. Olmayan kategori: kabul edilmemeli. Elle yazılmış bir kimlik ya da
+    -- panelin eski bir listeden gönderdiği kimlik sessizce yazılmasın.
+    begin
+        insert into public.ledger_entries
+            (id, tenant_id, type, category, amount_minor, payment_method,
+             category_id, description, occurred_at_ms, created_at_ms)
+        values ('90-defter-hayalet', '90000000-0000-0000-0000-000000000001', 'EXPENSE', 'OTHER',
+                1000, 'CASH', 'boyle-bir-kategori-yok', 'Hayalet', 300, 300);
+        raise exception 'Olmayan kategoriye bağlı defter kaydı yazıldı';
+    exception when foreign_key_violation then
+        raise notice 'Olmayan kategoriye bağlanmak engellendi — doğru.';
+    end;
+
+    -- 5d. Boş açıklama: kabul edilmemeli. Sadece boşluk da boş sayılıyor,
+    -- çünkü `btrim` sonrası ikisi de aynı şey ve raporda ikisi de isimsiz
+    -- satır olarak görünür.
+    begin
+        insert into public.ledger_entries
+            (id, tenant_id, type, category, amount_minor, payment_method,
+             description, occurred_at_ms, created_at_ms)
+        values ('90-defter-bos', '90000000-0000-0000-0000-000000000001', 'EXPENSE', 'OTHER',
+                1000, 'CASH', '   ', 300, 300);
+        raise exception
+            'Boşluktan oluşan açıklamayla defter kaydı yazıldı; kural '
+            '(`LedgerRepository.record`''ta vardı) veritabanında da olmalı';
+    exception when check_violation then
+        raise notice 'Boş açıklama engellendi — kural artık iki istemci için de tek yerde.';
+    end;
+
+    -- 5e. Kategorisiz kayıt HÂLÂ yazılabilir.
+    --
+    -- Kolonlar `null` olabilir olmak zorunda: mevcut 34 satırda yok ve kodun
+    -- yazdığı kayıtlar (hakediş, market satışı) alt kalem taşımıyor. Kolonları
+    -- `not null` yapmak, uygulamanın seans tamamlayamaması demekti.
+    insert into public.ledger_entries
+        (id, tenant_id, type, category, amount_minor, payment_method,
+         description, occurred_at_ms, created_at_ms)
+    values ('90-defter-kategorisiz', '90000000-0000-0000-0000-000000000001', 'PAYMENT',
+            'MEMBERSHIP', 240000, 'CASH', 'üyelik tahsilatı', 300, 300);
+    raise notice 'Kategorisiz defter kaydı hâlâ yazılabiliyor — uygulama akışı bozulmadı.';
+
+    -- 5f. ARŞİVLENMİŞ kaleme bağlanabilir.
+    --
+    -- Bu bir kaçak değil, amacın kendisi: salon sahibi "Mali müşavir"i Eylül'de
+    -- çıkardığında Mart'ta yazılmış kayıt ona bağlı kalıyor ve rapor adını
+    -- okumaya devam ediyor. Kısıt konsaydı eski kayıtlar etiketsiz kalırdı.
+    insert into public.ledger_entries
+        (id, tenant_id, type, category, amount_minor, payment_method,
+         category_id, expense_item_id, description, occurred_at_ms, created_at_ms)
+    values ('90-defter-arsiv', '90000000-0000-0000-0000-000000000001', 'EXPENSE', 'OTHER',
+            500000, 'CASH', '90-a-dis-hizmet', '90-a-musavir',
+            'Mart müşavirlik', 310, 310);
+    raise notice 'Arşivlenmiş kaleme bağlanabiliyor — geçmişin etiketi korunuyor.';
+
+    -- 5f-2. Kalem dolu, ana kategori boş: kabul edilmemeli.
+    --
+    -- Rapor `category_id`ye göre gruplayacak; kalemi olup kategorisi olmayan
+    -- satır hiçbir grupta sayılmaz ve toplamlar sessizce eksik çıkar.
+    begin
+        insert into public.ledger_entries
+            (id, tenant_id, type, category, amount_minor, payment_method,
+             expense_item_id, description, occurred_at_ms, created_at_ms)
+        values ('90-defter-yetim', '90000000-0000-0000-0000-000000000001', 'EXPENSE', 'OTHER',
+                1000, 'CASH', '90-a-ilaclama', 'Başlıksız kalem', 300, 300);
+        raise exception
+            'Ana kategorisi olmayan alt kalem kaydı yazıldı; rapor onu hiçbir '
+            'başlık altında sayamaz';
+    exception when check_violation then
+        raise notice 'Kategorisiz kalem kaydı engellendi — doğru.';
+    end;
+
+    -- 5g. Bağlı bir KALEM gerçekten silinemez.
+    --
+    -- `authenticated`te `delete` yetkisi yok (bölüm 1), ama `service_role` ve
+    -- SQL Editor için yol açık. `on delete restrict` olmasaydı oradan gelen
+    -- kazara bir silme defter satırını sessizce koparırdı.
+    begin
+        delete from public.expense_items where id = '90-a-ilaclama';
+        raise exception
+            'Defter kaydının bağlı olduğu kalem silinebildi; '
+            '`on delete restrict` bunu engellemeliydi';
+    exception when foreign_key_violation then
+        raise notice 'Bağlı kalem silinemiyor — defter satırı kopmuyor.';
+    end;
+
+    -- 5h. Bağlı bir KATEGORİ de silinemez — ve bu, ALT KALEMİ OLMAYAN bir
+    -- kategoriyle sınanıyor.
+    --
+    -- Detay önemli: ilk yazımda alt kalemleri olan `90-a-dis-hizmet`
+    -- siliniyordu ve test geçiyordu, ama `ledger_entries` yüzünden değil —
+    -- `expense_items`in `0011`den gelen yabancı anahtarı silmeyi zaten
+    -- engelliyordu. MUTASYON bunu ortaya çıkardı: `ledger_entries`in
+    -- `restrict`i `set null`a çevrildiğinde test yine geçmişti, yani
+    -- koruduğunu sandığı şeyi hiç sınamıyordu.
+    --
+    -- Alt kalemi olmayan bir kategoriyle tek engel `ledger_entries`in kendi
+    -- yabancı anahtarı kalıyor. `90-b-pazarlama` salon B'nin ve alt kalemi yok;
+    -- ona bağlanan defter kaydı da salon B'nin olmak zorunda (5b).
+    insert into public.ledger_entries
+        (id, tenant_id, type, category, amount_minor, payment_method,
+         category_id, description, occurred_at_ms, created_at_ms)
+    values ('90-defter-b', '90000000-0000-0000-0000-000000000002', 'EXPENSE', 'OTHER',
+            120000, 'CARD', '90-b-pazarlama', 'Instagram reklamı', 320, 320);
+
+    begin
+        delete from public.expense_categories where id = '90-b-pazarlama';
+        raise exception
+            'Defter kaydının bağlı olduğu kategori silinebildi; '
+            '`on delete restrict` bunu engellemeliydi';
+    exception when foreign_key_violation then
+        raise notice 'Bağlı kategori silinemiyor (alt kalemi olmasa bile) — doğru.';
+    end;
 end
 $$;

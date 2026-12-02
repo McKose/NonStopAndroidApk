@@ -93,7 +93,12 @@ internal object SampleRows {
 
     val ledgerEntry = LedgerEntryEntity(
         id = "l1", tenantId = TENANT, type = LedgerType.EXPENSE,
-        category = LedgerCategory.COMMISSION, amountMinor = 100,
+        category = LedgerCategory.COMMISSION,
+        // Yeni kolonlar BİLEREK dolu: `null` bırakılsaydı gidiş-dönüş testi
+        // `null` → `null` eşitliğini doğrular ve kolon adı iki taraftan birinde
+        // yanlış yazılsa bile geçerdi.
+        categoryId = "gk1", expenseItemId = "gkl1",
+        amountMinor = 100,
         paymentMethod = PaymentMethod.CARD, memberId = "m1", staffId = "s1",
         orderId = "o1", appointmentId = "a1", description = "açıklama",
         occurredAtMs = 1, reversesId = "l0", createdAtMs = 1,

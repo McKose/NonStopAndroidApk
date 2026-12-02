@@ -195,6 +195,8 @@ internal object RowPayloads {
         put("tenant_id", row.tenantId)
         put("type", row.type.name)
         put("category", row.category.name)
+        put("category_id", row.categoryId)
+        put("expense_item_id", row.expenseItemId)
         put("amount_minor", row.amountMinor)
         put("payment_method", row.paymentMethod.name)
         put("member_id", row.memberId)

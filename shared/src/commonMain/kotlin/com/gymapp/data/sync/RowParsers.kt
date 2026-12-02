@@ -198,6 +198,8 @@ internal object RowParsers {
             tenantId = row.str("tenant_id") ?: return null,
             type = row.enum("type", LedgerType.CHARGE),
             category = row.enum("category", LedgerCategory.OTHER),
+            categoryId = row.strOrNull("category_id"),
+            expenseItemId = row.strOrNull("expense_item_id"),
             amountMinor = row.longOrNull("amount_minor") ?: return null,
             paymentMethod = row.enum("payment_method", PaymentMethod.CASH),
             memberId = row.strOrNull("member_id"),

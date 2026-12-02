@@ -15,7 +15,7 @@ ama **tanımlıymış**. Bu daha sinsi bir hata — eksik sanılan bir ayar, asl
 çalışan bir akışı "zaten bozuk" sandırıyor. Bir maddenin durumu belgeden
 değil, kaynağından doğrulanmalı.
 
-Son gözden geçirme: 30 Kasım 2026, `master` (`573d801`).
+Son gözden geçirme: 1 Aralık 2026, `master` (`e1a2ef7`).
 
 ---
 
@@ -29,7 +29,8 @@ ek bir gider kalemi çıkabilir". Yani kategoriler kod değil **veri**.
 |---|---|---|
 | 1 | `expense_categories` + `expense_items` tabloları, erişim kuralları, testler | **yapıldı**, canlıya uygulandı |
 | 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **yapıldı** |
-| 3 | Gider KAYDININ bu listeye bağlanması | **kapsamı belirlenmedi**, aşağıya bakın |
+| 3a | `ledger_entries` kolonları + uygulama tarafı eşitliği | **yapıldı** |
+| 3b | Panelde gider girişi formu + raporun yeni kategoriye göre kırılması | **sırada** |
 
 **İSTEK KARŞILANDI.** Salon sahibi listeyi bugün panelden düzenleyebiliyor:
 **Gider Kategorileri** sekmesi (Finans'ın yanında, ADMIN + MANAGER). Canlıda
@@ -38,25 +39,29 @@ kategorisi (Üyelik, Market, Hakediş): silinemiyor çünkü kodun yazdığı ka
 oraya gidiyor, adları değiştirilebiliyor. Gerekçeler `supabase/README.md` →
 "Gider kategorileri".
 
-**3. adım HENÜZ TANIMLI DEĞİL ve sebebi bir kapsam sorusu, teknik değil.**
-Liste var ama hiçbir gider kaydı ona bağlı değil; kayıtlar hâlâ eski 8 değerli
-`ledger_entries.category` kolonunu kullanıyor. Bağlamanın nereye yapılacağı
-şuna bağlı: **ayda bir girilen 25 sabit gideri kim, nereden yazacak?**
+**Giriş PANELDEN olacak** (salon sahibinin kararı, 01.12.2026). Soru "ayda bir
+girilen 25 sabit gideri kim nereden yazacak" diye sorulmuştu; telefondan
+yazılacak olsaydı iş tabloların senkronizasyona girmesi olurdu. Panelden
+yazılması `kararlar.md` → "Panelin finans bölümü rapor, kayıt dökümü değil"
+kararını daraltıyor: rapor hâlâ rapor, ama sabit gider girişi istisna.
 
-- Telefondan yazılacaksa iş uygulamada: iki seviyeli seçim listesi, yani
-  tabloların senkronizasyona girmesi (Room varlıkları, `SyncTable`, şema
-  sürümü).
-- Panelden yazılacaksa iş bambaşka: panelin finans bölümü bugün **rapor**,
-  kayıt girişi yok (`kararlar.md` → "Panelin finans bölümü rapor, kayıt
-  dökümü değil") ve o kararın yeniden ele alınması gerekir.
+**3a yapıldı** (`0012`): `ledger_entries`e `category_id` ve `expense_item_id`
+geldi, ikisi de `null` kabul ediyor. Yanında iki kısıt: boş açıklama
+reddediliyor ve alt kalem varsa ana kategori zorunlu. Gerekçeler
+`supabase/README.md` → "Gider kategorileri".
 
-İkisi aynı işin iki yarısı değil, iki ayrı iş. Salon sahibine soruldu.
-
-**3. adımın ayrı olmasının sebebi teknik:** `RowPayloadColumnsTest` gönderilen
-JSON'un sunucu kolonlarıyla birebir eşit olmasını istiyor, yani
+**3a ile 3b'nin ayrılmasının sebebi teknik:** `RowPayloadColumnsTest`
+gönderilen JSON'un sunucu kolonlarıyla birebir eşit olmasını istiyor, yani
 `ledger_entries`e kolon eklendiği an Kotlin tarafı (payload, Room varlığı,
-ayrıştırıcı, şema sürümü) aynı commit'te değişmek zorunda. Yeni tablolar o
-testi hiç ilgilendirmedi; bu yüzden 1. adım tek başına güvenle gönderildi.
+ayrıştırıcı, şema sürümü) aynı commit'te değişmek zorunda. Kotlin bu ortamda
+derlenemiyor (Android eklentisi Google'ın Maven deposundan çözülemiyor, ağ
+izni yok) — tek derleyici CI. O yüzden kolonlar ve Kotlin eşitliği tek başına
+yeşile alınıyor, panel formu temiz zemine kuruluyor.
+
+**3b'nin kapsamı:** panelde gider girişi formu (iki seviyeli seçim, tutar,
+tarih, açıklama) ve finans raporunun `category_id`ye göre kırılması. Rapor
+`category_id` boş olan satırlar için eski `category` enum'ını kullanmaya devam
+edecek: mevcut kayıtların tek etiketi o.
 
 ---
 
