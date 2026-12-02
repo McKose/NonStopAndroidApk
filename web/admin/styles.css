@@ -91,7 +91,19 @@ h1 { font-size: 22px; margin: 0 0 4px; }
 form { display: grid; gap: 14px; margin-top: 22px; }
 label { display: grid; gap: 6px; font-size: 14px; color: var(--soluk); }
 
-input {
+/* `select` de buraya dahil ve bu SONRADAN eklendi (01.12.2026). Panelde dört
+   açılır kutu vardı ve hiçbiri biçimlendirilmemişti: tarayıcının yerel
+   görünümünde, metin kutularından farklı yükseklikte duruyorlardı. Tek başına
+   göze batmıyordu — her biri kendi ekranında yalnızdı. Gider girişi formunda
+   altı denetim yan yana gelince satır gözle görülür biçimde düzensiz çıktı
+   (ekran görüntüsünde yakalandı) ve sebebin bu ekran değil, eksik kural
+   olduğu anlaşıldı.
+
+   `box-sizing: border-box` şart: `input` ile `select`in varsayılan iç boşluk
+   hesabı farklı ve aynı `padding` değeri farklı yükseklik üretiyordu. */
+input,
+select {
+  box-sizing: border-box;
   padding: 10px 12px;
   font-size: 15px;
   color: var(--metin);
@@ -100,6 +112,7 @@ input {
   border-radius: 8px;
 }
 input:focus-visible,
+select:focus-visible,
 button:focus-visible { outline: 2px solid var(--vurgu); outline-offset: 2px; }
 
 button {
@@ -415,3 +428,66 @@ button.ikincil {
    ait olduğu listeden kopuk görünüyordu. */
 .gider-kategori form,
 form.gider-ekle { margin-top: 10px; }
+
+/* ─── Gider girişi formu ─────────────────────────────────────────────────── */
+
+/* Altı alan tek satıra sığmıyor ve sığmaya ZORLANMAMALI: her alan kendi
+   etiketini taşıyor (`placeholder` değil — değer yazılınca kaybolurdu ve
+   dolu bir form okunamaz olurdu), yani sarmalanınca etiket alanla birlikte
+   gidiyor. `flex-wrap` bu yüzden açık. */
+/* `flex-start`: alanlar ÜSTTEN hizalanıyor, alttan değil. `flex-end` ile
+   etiketler farklı yüksekliklere dağılıyordu, çünkü denetimlerin doğal
+   yüksekliği eşit değildi. Yükseklikler artık eşit (genel `input, select`
+   kuralı) ama üstten hizalamak yine de doğrusu: bir alan ileride iki
+   satırlık etiket alırsa satır yine bozulmaz. */
+.gider-giris {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 14px 18px;
+  background: var(--yuzey);
+  border: 1px solid var(--kenar);
+  border-radius: 12px;
+}
+
+/* Etiket girdinin ÜSTÜNDE: yanında olsaydı altı alanlık bir satırda
+   etiketlerle girdiler göz tarafından eşleştirilemezdi. */
+.gider-alan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gider-alan label {
+  font-size: 0.82rem;
+  color: var(--soluk);
+}
+
+.gider-alan input,
+.gider-alan select {
+  width: 160px;
+}
+
+/* Açıklama en uzun değeri taşıyor ("Aralık mali müşavirlik ücreti"); 160px
+   ona yetmiyor ve kullanıcı yazdığının sonunu göremezdi. */
+.gider-alan:nth-child(5) input { width: 260px; }
+
+/* Düğme ve durum yazısı kendi satırında: alanların arasına girdiğinde
+   sarmalanma sırası ekrana göre değişiyor ve düğme formun ortasında
+   kalabiliyordu. `width: 100%` onu her zaman en alta alıyor. */
+.gider-giris-alt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+/* Hatalı alan işaretleniyor. Durum yazısı tek başına yetmiyor: altı alanlı
+   bir formda "Tutarı sayı olarak yazın" cümlesi hangi kutuyu kastettiğini
+   söylemiyor ve kullanıcı yanlış alanı düzeltmeye çalışıyor. */
+.girdi-hata {
+  border-color: var(--hata);
+  outline: 2px solid color-mix(in srgb, var(--hata) 30%, transparent);
+}

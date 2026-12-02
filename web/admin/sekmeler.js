@@ -129,6 +129,23 @@ export const SEKME_VERISI = {
     okunanTablolar: ["expense_categories", "expense_items"],
   },
 
+  // Gider girişi — ayda bir girilen sabit giderlerin yazıldığı yer (`0012`).
+  //
+  // `ozel: true`, çünkü genel yolun yapacağı şey bir LİSTE çizmek; burada
+  // yapılacak iş bir FORM ve formun iki seçimi birbirine bağlı (alt kalem
+  // listesi seçilen ana kategoriye göre daralıyor).
+  //
+  // Üç tablo okuyor: iki seçim listesi ve altta "son girilenler" dökümü.
+  // `ledger_entries` o döküm için — yazdıktan sonra kaydın gerçekten
+  // düştüğünü görmek, "kaydedildi" yazısına inanmaktan iyi.
+  //
+  // `ara`/`tarihAlani` yok: form süzülecek bir liste değil. Dökümün süzgece
+  // ihtiyacı olursa yeri finans sekmesi — o zaten orada var.
+  "gider-girisi": {
+    ozel: true,
+    okunanTablolar: ["expense_categories", "expense_items", "ledger_entries"],
+  },
+
   // Personel erişimi. Okuduğu iki tablo: kimlere hesap açılabileceği (`staff`)
   // ve kimin hâlihazırda yetkisi olduğu (`gym_users`).
   //

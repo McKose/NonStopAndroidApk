@@ -769,6 +769,21 @@ sanılırdı.
 sıralıydı. Sıralamanın bozuk olduğu bir ekranı önizlemeye bakarak fark etmek
 mümkün olmazdı.
 
+**Bu karar 01.12.2026'da DARALTILDI: sabit gider girişi istisna.** Salon
+sahibi ayda bir girilen ~25 sabit gideri panelden yazmaya karar verdi ve iş
+ayrı bir sekmeye (Gider Girişi) alındı. Finans sekmesi rapor olmaya devam
+ediyor — oraya kayıt girişi KONMADI, çünkü yukarıdaki gerekçe (tek süzgeç,
+tek dönem tanımı) hâlâ geçerli ve yedi kolonlu bir raporun içine form koymak
+o tutarlılığı bozardı.
+
+Giriş ekranının panele ait olmasının dayanağı `supabase.js` → `yaz`
+ölçütünün karşılanması: panel yalnızca uygulamanın iş kuralı taşımadığı
+yollara yazıyor. `ledger_entries` o ölçütü karşılamıyordu, çünkü
+`LedgerRepository.record` iki kural tutuyordu — tutar pozitif, açıklama boş
+değil. İkisi de sunucuya taşındı (`0012`), dolayısıyla panelde kopyalanan
+kural yok. Uygulamanın HESAPLADIĞI defter kayıtları (hakediş, market satışı,
+üyelik tahakkuku) panelden hâlâ yazılmıyor: ayrım tablo değil YOL.
+
 ## Şifre değiştirmeden önce mevcut şifre soruluyor
 
 **Karar:** Hem uygulamada (Ayarlar → Şifre Değiştir) hem panelde (sağ üstte

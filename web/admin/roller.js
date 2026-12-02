@@ -72,6 +72,11 @@ export const SEKME_ROLLERI = {
   // bilinçli: burada görünürlük ile yazabilirlik AYNI küme. Ayrı bir sabit
   // eklemek, hiçbir şeyi ayırmayan bir dolaylılık olurdu.
   "gider-kategorileri": ["ADMIN", "MANAGER"],
+  // Gider girişi finans işi; görünürlüğü `AppDestination.FINANCE` ile aynı.
+  // Sunucu `ledger_entries`e eklemeyi üç role de açıyor (eğitmen uygulamada
+  // satış kaydı yazıyor) ama panel daha dar: finans ekranı eğitmene kapalı ve
+  // bu sekmenin ona görünmesi, kapalı bir ekranın yarısını açmak olurdu.
+  "gider-girisi": ["ADMIN", "MANAGER"],
 
   // YALNIZCA ADMIN — duyurular/üye-hesapları gibi MANAGER'a da açılmadı.
   //
@@ -111,11 +116,13 @@ export const PANEL_OZEL_GEREKCE = {
     "eklenebilir ama ayrı bir karar; bugün talebi gören ve arayan kişi " +
     "panelin başında duruyor.",
   "gider-kategorileri":
-    "Gider kategorilerinin DÜZENLENDİĞİ yer. Uygulama bu listeyi KULLANACAK " +
-    "(gider girişinde seçilecek) ama düzenlemeyecek: listeyi kurmak ayda bir " +
-    "yapılan, klavye ve geniş ekran isteyen bir iş, telefonda yapılacak bir " +
-    "şey değil. Yani ayrı bir ekran değil, ayrı bir YER — ve bu, " +
-    "`uye-hesaplari` ile aynı gerekçe.",
+    "Gider kategorilerinin DÜZENLENDİĞİ yer. Listeyi kurmak ayda bir yapılan, " +
+    "klavye ve geniş ekran isteyen bir iş, telefonda yapılacak bir şey değil. " +
+    "Yani ayrı bir ekran değil, ayrı bir YER — ve bu, `uye-hesaplari` ile aynı " +
+    "gerekçe. (Bu gerekçe önce 'uygulama bu listeyi gider girişinde kullanacak' " +
+    "diyordu; salon sahibi 01.12.2026'da girişin de panelden yapılmasına karar " +
+    "verdi, bkz. `gider-girisi`. Listeyi düzenlemenin panele ait olması o " +
+    "karardan bağımsız ve değişmedi.)",
 };
 
 /**
@@ -140,6 +147,13 @@ export const SEKME_HEDEFI = {
   satislar: "MARKET",
   personel: "PERSONNEL",
   finans: "FINANCE",
+
+  // Gider girişi de FINANCE'a bağlı ve PANEL_OZEL DEĞİL: elle gider yazmak
+  // uygulamanın finans alanının bir parçası (`LedgerRepository` zaten orada),
+  // panelde ayrı sekme olması yalnızca bir gösterim kararı — `satislar`ın
+  // `MARKET`e bağlanmasıyla birebir aynı gerekçe. PANEL_OZEL sayılsaydı panel,
+  // uygulamanın vermediği bir görünürlük kararını kendi başına vermiş olurdu.
+  "gider-girisi": "FINANCE",
 
   // Uygulamada karşılığı yok; gerekçeleri PANEL_OZEL_GEREKCE içinde.
   duyurular: PANEL_OZEL,

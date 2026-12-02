@@ -30,7 +30,7 @@ ek bir gider kalemi çıkabilir". Yani kategoriler kod değil **veri**.
 | 1 | `expense_categories` + `expense_items` tabloları, erişim kuralları, testler | **yapıldı**, canlıya uygulandı |
 | 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **yapıldı** |
 | 3a | `ledger_entries` kolonları + uygulama tarafı eşitliği | **yapıldı** |
-| 3b | Panelde gider girişi formu + raporun yeni kategoriye göre kırılması | **sırada** |
+| 3b | Panelde gider girişi formu + raporun yeni kategoriye göre kırılması | **yapıldı** |
 
 **İSTEK KARŞILANDI.** Salon sahibi listeyi bugün panelden düzenleyebiliyor:
 **Gider Kategorileri** sekmesi (Finans'ın yanında, ADMIN + MANAGER). Canlıda
@@ -58,10 +58,20 @@ derlenemiyor (Android eklentisi Google'ın Maven deposundan çözülemiyor, ağ
 izni yok) — tek derleyici CI. O yüzden kolonlar ve Kotlin eşitliği tek başına
 yeşile alınıyor, panel formu temiz zemine kuruluyor.
 
-**3b'nin kapsamı:** panelde gider girişi formu (iki seviyeli seçim, tutar,
-tarih, açıklama) ve finans raporunun `category_id`ye göre kırılması. Rapor
-`category_id` boş olan satırlar için eski `category` enum'ını kullanmaya devam
-edecek: mevcut kayıtların tek etiketi o.
+**3b yapıldı:** **Gider Girişi** sekmesi (Finans ile Gider Kategorileri
+arasında, ADMIN + MANAGER). Tarih, iki seviyeli seçim, tutar, açıklama ve
+yöntem; altında son girilenlerin dökümü. Form yazdıktan sonra kapanmıyor —
+ayda 25 satır giriliyor ve tarih/kategori/yöntem seçimini her satırda
+sıfırlamak işin yarısını gereksiz kılardı.
+
+Finans raporu da `category_id`ye göre kırılıyor; boş olan satırlarda eski
+`category` enum'ı kullanılmaya devam ediyor, çünkü mevcut kayıtların tek
+etiketi o. Çıkarılmış kategori raporda "(çıkarılmış)" diye işaretleniyor.
+
+Sekme `PANEL_OZEL` **değil**, `FINANCE`a bağlı: elle gider yazmak
+uygulamanın finans alanının parçası ve panelde ayrı sekme olması yalnızca
+bir gösterim kararı (`satislar` → `MARKET` ile aynı gerekçe). Böylece
+görünürlüğü Kotlin'deki `RoleAccess` ile makineyle karşılaştırılıyor.
 
 ---
 
