@@ -124,8 +124,19 @@ bedeli yok.
 Etkisi olan şey sunucu ayarı değil, **formun kendisi**: `minlength="6"`.
 `KAYIT_ACIK` bir gün açılırsa 6'dan insan şifresi girilen canlı bir yol
 doğar — ve bu, depodaki "istemci şifre kuralları uygulamayla aynı" kuralına
-aykırı (panel 8, uygulama 8, üye formu 6). **Ayrı bir madde ve karar
-bekliyor.**
+aykırı (panel 8, uygulama 8, üye formu 6).
+
+> **RAFA KALDIRILDI (salon sahibinin talimatı, 02.12.2026):** "şifre
+> sınırlarıyla uğraşma, ben ikinci bir emir verene kadar bu üye kayıt şifresi
+> olayını rafa kaldır."
+>
+> Madde **kapatılmadı, ertelendi**: `minlength="6"` olduğu yerde duruyor ve
+> yukarıdaki ölçüm hâlâ geçerli. Silinmemesinin sebebi `KAYIT_ACIK`: bugün
+> kapalı olduğu için zararsız, ama kayıt yeniden açıldığında bu satır
+> karşılanması gereken bir koşula dönüşüyor. O gün bakılacak yer burası.
+>
+> Salon sahibi açıkça istemedikçe bu madde gündeme **getirilmiyor** — yeniden
+> sorulması da "uğraşma" talimatına aykırı olurdu.
 
 Bu belge daha önce yalnızca "istemci kontrolü atlanırsa 7 karakterli şifre
 geçer" diyordu; doğru ama eksikti. Tam ölçüm: `supabase/README.md` →
