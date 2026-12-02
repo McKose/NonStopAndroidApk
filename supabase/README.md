@@ -563,6 +563,19 @@ yanlıştı — canlıda koruyan şey `UPDATE` kuralının hiç olmaması. Veri 
 durumda da güvendeydi ama test, gerçekte çalışan katmanı hiç sınamamıştı;
 iddia artık hata sınıfına değil **sonuca** bakıyor (satır değişmemiş olmalı).
 
+**`0014` bunun eksik kalan yarısını kapattı.** `0013` uygulandıktan SONRA
+ölçüldüğünde varsayılan yetki `authenticated=arwdm` idi ve oradaki `d`
+**DELETE**. Yani kök `anon` için kapanmıştı ama `authenticated` için değil:
+`0008`in işi (istemci rollerinden silmeyi tamamen geri almak) her yeni
+tabloda yeniden yazılmak zorundaydı — tam da `0013`ün bitirmeye çalıştığı
+döngü. `delete`in varsayılandan çıkabilmesinin sebebi ölçülmüş bir durum,
+tercih değil: uygulama hiçbir tabloda `DELETE` göndermiyor (silme mezar
+taşıyla, yani `UPDATE` ile yapılıyor) ve canlıda 18 tablonun hiçbirinde
+istemci rolünün `delete` yetkisi, `DELETE` kapsayan tek bir kural bile
+yoktu. `insert`/`update` varsayılanda kaldı, çünkü onlar gerçekten
+kullanılıyor; `service_role` da dokunulmadı (erişim kaldırma akışı
+`gym_users` satırını siliyor).
+
 Yüzeyin tamamı `tests/95_anon_yetki_test.sql`te, katalog gezilerek: tablo
 adları elle sayılmıyor. İki ayna iddia var — "yetki varsa kural olmalı" ve
 "kural varsa yetki olmalı" — ve ikincisi ölü kuralları yakalıyor.
