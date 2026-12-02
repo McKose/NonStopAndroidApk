@@ -189,7 +189,7 @@ class MigrationsTest {
         // Zincirin sonu veritabanının bugünkü sürümüne varmalı. Varmazsa,
         // sürümü artırıp geçişi yazmayı unutmuşuz demektir.
         assertEquals(
-            6, zincir.last().endVersion,
+            veritabaniSurumu(), zincir.last().endVersion,
             "Son geçiş, @Database(version = ...) değerine varmalı",
         )
     }
@@ -297,6 +297,119 @@ class MigrationsTest {
         )
     }
 
+    /**
+     * v6 → v7 deftere `categoryId` ve `expenseItemId` ekliyor, kayıtları korur.
+     *
+     * İki kolon, salonun panelden düzenlediği gider kategorisine bağlanmak
+     * için (`0012_defter_gider_kategorisi.sql`). Sabit `category` enum'ı
+     * kaldırılmadı: mevcut kayıtların tek etiketi o.
+     *
+     * ### Korunan şey burada özellikle kritik
+     * `ledger_entries` **append-only** ve silme yolu hiç yok — düzeltme ters
+     * kayıtla yapılıyor. Yani bu tablodaki bir satırı kaybetmek geri
+     * alınamaz: kaybolan kayıt ne iptal edilebilir ne yeniden üretilebilir.
+     * Geçişin tabloyu yeniden kurmak yerine `ALTER TABLE` kullanması tam bu
+     * yüzden.
+     *
+     * ### Yeni kolonlar mevcut satırlarda NULL
+     * `DEFAULT` verilmedi ve verilmemeliydi: hangi eski kaydın hangi gider
+     * kalemine ait olduğunu bilen kimse yok. Bir varsayılan uydurmak, raporu
+     * yanlış bir kırılımla göstermek olurdu. Rapor bu yüzden `categoryId`
+     * boşken eski enum'a düşüyor.
+     *
+     * Kolon SIRASI, 5→6 testindeki gerekçeyle sıralı karşılaştırılıyor:
+     * `ALTER TABLE ... ADD COLUMN` kolonu tablonun SONUNA koyuyor, `7.json`
+     * ise alan tanımındaki yerinde (`category`den hemen sonra) listeliyor.
+     * Fiziksel sıra ile şemadaki sıra ayrı ve bu sorun değil — Room tabloyu
+     * ada göre doğruluyor. İki ayrı iddia bu yüzden: kolon KÜMESİ hedef
+     * şemayla aynı, fiziksel SIRA ise "v6 sırası artı sona eklenen ikisi".
+     */
+    @Test
+    fun `v6 to v7 deftere gider kategorisi kolonlari ekler, kayitlar korunur`() =
+        sqliteIle { baglanti ->
+            val v6Defter = surumSemasi(6).tablo("ledger_entries")
+
+            baglanti.execSQL(v6Defter.createSql)
+            v6Defter.indeksSqlleri.forEach { baglanti.execSQL(it) }
+
+            baglanti.execSQL(
+                """
+                INSERT INTO `ledger_entries`
+                    (`id`, `tenantId`, `type`, `category`, `amountMinor`,
+                     `paymentMethod`, `memberId`, `staffId`, `orderId`,
+                     `appointmentId`, `description`, `occurredAtMs`,
+                     `reversesId`, `createdAtMs`)
+                VALUES
+                    ('d-1', 'salon-1', 'EXPENSE', 'RENT', 1250000, 'CASH',
+                     NULL, NULL, NULL, NULL, 'Kasım kirası', 1700, NULL, 1700)
+                """.trimIndent()
+            )
+
+            MIGRATION_6_7.migrate(baglanti)
+
+            val v7Defter = surumSemasi(7).tablo("ledger_entries")
+            val sonucKolonlar = kolonlar(baglanti, "ledger_entries")
+
+            // 1a) Kolon kümesi HEDEF şemayla aynı — Room'un doğruladığı şey bu.
+            assertEquals(
+                v7Defter.kolonlar.sorted(),
+                sonucKolonlar.sorted(),
+                "Geçişin sonucu v7 şemasındaki kolonları vermeli",
+            )
+
+            // 1b) Fiziksel sıra: `ALTER TABLE` sona ekliyor.
+            assertEquals(
+                v6Defter.kolonlar + listOf("categoryId", "expenseItemId"),
+                sonucKolonlar,
+                "`ALTER TABLE ADD COLUMN` kolonları sona eklemeli",
+            )
+
+            // 1c) Kurgunun gerçekten bir şey sınadığının kontrolü: iki ŞEMA
+            //     dosyası karşılaştırılıyor. Aralarındaki fark tam olarak bu
+            //     iki kolon olmalı — aynı olsalardı yukarıdaki iddialar boş
+            //     kalırdı, fazlası olsaydı geçiş eksik olurdu.
+            assertFalse("categoryId" in v6Defter.kolonlar, "Kurgu bozuk: v6'da olmamalıydı")
+            assertFalse("expenseItemId" in v6Defter.kolonlar, "Kurgu bozuk: v6'da olmamalıydı")
+            assertEquals(
+                (v6Defter.kolonlar + listOf("categoryId", "expenseItemId")).sorted(),
+                v7Defter.kolonlar.sorted(),
+                "v6 ile v7 arasındaki tek fark bu iki kolon olmalıydı",
+            )
+
+            // 2) Mevcut kayıt duruyor ve alanları bozulmamış. Append-only bir
+            //    tabloda kaybolan satırın geri dönüşü yok.
+            assertEquals(
+                listOf("d-1", "EXPENSE", "RENT", "1250000", "Kasım kirası", "1700"),
+                tekSatir(
+                    baglanti,
+                    "SELECT `id`, `type`, `category`, `amountMinor`, `description`, " +
+                        "`occurredAtMs` FROM `ledger_entries`",
+                ),
+            )
+
+            // 3) Yeni kolonlar mevcut satırda NULL. `IS NULL` ile sorulması
+            //    bilinçli: değeri metin olarak okumak boş dizeyle NULL'ı
+            //    ayırt etmezdi ve uydurulmuş bir varsayılan gözden kaçardı.
+            assertEquals(
+                listOf("1"),
+                tekSatir(
+                    baglanti,
+                    "SELECT COUNT(*) FROM `ledger_entries` " +
+                        "WHERE `categoryId` IS NULL AND `expenseItemId` IS NULL",
+                ),
+                "Yeni kolonlar mevcut satırlarda NULL olmalı — varsayılan uydurulmamalı",
+            )
+
+            // 4) İndeksler ayakta. Defterin dört indeksi de raporun okuduğu
+            //    sorguları taşıyor; düşerlerse veri doğru kalır ama finans
+            //    ekranı tablo taramasına döner.
+            assertEquals(
+                v7Defter.indeksAdlari.sorted(),
+                indeksler(baglanti, "ledger_entries").sorted(),
+                "Geçişten sonra defter indeksleri ayakta olmalı",
+            )
+        }
+
     // ─── Şema dosyasının okunması ───────────────────────────────────────────
 
     private class TabloSemasi(private val ham: kotlinx.serialization.json.JsonObject) {
@@ -348,6 +461,48 @@ class MigrationsTest {
             "Şema dosyası beklenen sürümü taşımıyor: ${dosya.path}",
         )
         return Sema(db.getValue("entities").jsonArray.map { it.jsonObject })
+    }
+
+    /**
+     * `@Database(version = ...)` değeri — KAYNAKTAN okunuyor, teste sabit
+     * yazılmıyor.
+     *
+     * Bu testin kendisi, sabit yazmanın neden yanlış olduğunu kanıtladı.
+     * Beklenen değer `6` diye yazılıydı; sürüm 7'ye çıkıp geçiş de yazıldığı
+     * hâlde test düştü ve "sürümü artırıp geçişi yazmayı unutmuşuz demektir"
+     * dedi — yani söylediği şey yanlıştı. Sabit sayı, ölçülecek şeyin ikinci
+     * bir kopyasıydı: iddia "zincir veritabanının sürümüne varıyor mu"
+     * olmaktan çıkıp "zincir 6'ya varıyor mu" olmuştu ve her sürüm artışında
+     * iki yerde bakım istiyordu.
+     *
+     * Kaynağı okumak bu depoda yerleşik desen (`RowPayloadColumnsTest`
+     * migrasyon SQL'ini okuyor) ve CI'daki "Şema anlık görüntüsü depoda mı"
+     * adımı da tam bu satırı ayrıştırıyor.
+     */
+    private fun veritabaniSurumu(): Int {
+        var dir: File? = File(".").absoluteFile
+        while (dir != null) {
+            val kaynak = File(
+                dir,
+                "shared/src/commonMain/kotlin/com/gymapp/data/local/db/GymDatabase.kt",
+            )
+            if (kaynak.isFile) {
+                // Satır başına sabitli: KDoc içinde geçen `version` sözcüğünü
+                // yakalamasın. Birden fazla eşleşme varsa sessizce ilkini
+                // seçmek yerine düşüyor — hangisinin doğru olduğunu bilemez.
+                val eslesmeler = Regex("""^\s*version\s*=\s*(\d+)""", RegexOption.MULTILINE)
+                    .findAll(kaynak.readText()).toList()
+                if (eslesmeler.size != 1) {
+                    fail(
+                        "GymDatabase.kt içinde ${eslesmeler.size} adet `version = N` satırı " +
+                            "var; tam bir tane olmalı: ${kaynak.path}",
+                    )
+                }
+                return eslesmeler.single().groupValues[1].toInt()
+            }
+            dir = dir.parentFile
+        }
+        fail("GymDatabase.kt bulunamadı (arama başlangıcı: ${File(".").absolutePath})")
     }
 
     private fun semaDosyasi(surum: Int): File {

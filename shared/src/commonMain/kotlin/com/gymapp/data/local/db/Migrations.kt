@@ -147,6 +147,35 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/**
+ * v6 → v7: `ledger_entries`e `categoryId` ve `expenseItemId` eklendi.
+ *
+ * Gider kaydı artık salonun panelden düzenlediği kategori listesine
+ * bağlanabiliyor (`0012_defter_gider_kategorisi.sql`). Sabit `category`
+ * enum'ı KALDIRILMADI: mevcut kayıtların tek etiketi o ve kodun yazdığı
+ * kayıtlar (hakediş, market satışı) listeden geçmiyor.
+ *
+ * İkisi de `NULL` kabul ediyor, dolayısıyla mevcut satırlar için
+ * doldurulacak bir değer yok ve `DEFAULT` da gerekmiyor. Geriye dönük
+ * doldurma bilinçli olarak yapılmıyor: hangi eski kaydın hangi kaleme ait
+ * olduğunu bilen kimse yok ve tahminle doldurmak raporu yanlış yapardı.
+ *
+ * Sunucu tarafında yabancı anahtar var, burada YOK. Sebebi Room'un yabancı
+ * anahtarının silme davranışını zorlaması: kategori tablosu bu cihazda hiç
+ * tutulmuyor (panelin tablosu, uygulama onu okumuyor), dolayısıyla işaret
+ * edeceği bir satır yok. Bütünlüğü sunucu koruyor — satır oraya gidene kadar
+ * yalnızca panel yazıyor zaten.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `ledger_entries` ADD COLUMN `categoryId` TEXT")
+        connection.execSQL("ALTER TABLE `ledger_entries` ADD COLUMN `expenseItemId` TEXT")
+    }
+}
+
 /** Sürüm sırasına göre uygulanacak geçişler. */
 internal val ALL_MIGRATIONS: Array<Migration> =
-    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    arrayOf(
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+        MIGRATION_6_7,
+    )

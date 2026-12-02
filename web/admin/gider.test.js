@@ -21,6 +21,10 @@ import {
   kategoriCikarilabilir,
   arsivGovdesi,
   adGovdesi,
+  GIDER_YONTEMLERI,
+  kurusaCevir,
+  tarihiMsYap,
+  giderKaydiniDogrula,
 } from "./gider.js";
 
 const BURADA = dirname(fileURLToPath(import.meta.url));
@@ -226,4 +230,282 @@ test("yeniden adlandırma yalnızca adı ve zamanı yazıyor", () => {
   // `sort_order` ya da `system_code` gövdeye girerse yeniden adlandırma
   // sessizce başka bir şeyi de değiştirirdi.
   assert.deepEqual(adGovdesi("Yeni ad", 99), { name: "Yeni ad", updated_at_ms: 99 });
+});
+
+// ─── Tutar ayrıştırma ──────────────────────────────────────────────────────
+//
+// Bu testlerin varlık sebebi tek bir hata sınıfı: 1000 KATI sapma. Girilen
+// "12.5"i binlik sayıp 12.500 ₺ yazmak, ayda bir girilen bir gideri yüz
+// katına çıkarır ve raporda hiç göze batmaz — yanlış sayı da sonuçta bir
+// sayıdır.
+
+test("Türkçe biçim okunuyor: nokta binlik, virgül ondalık", () => {
+  assert.equal(kurusaCevir("1.234,56"), 123456);
+  assert.equal(kurusaCevir("1.250,00"), 125000);
+  assert.equal(kurusaCevir("100.000,00"), 10000000);
+  assert.equal(kurusaCevir("12,5"), 1250);
+  assert.equal(kurusaCevir("1234"), 123400);
+});
+
+test("tek başına nokta: üç basamak binlik, değilse ondalık", () => {
+  // Türkçe biçimin kendi kuralı — binlik grupları her zaman üç basamak.
+  assert.equal(kurusaCevir("1.234"), 123400, "üç basamak → binlik");
+  assert.equal(kurusaCevir("12.345"), 1234500, "üç basamak → binlik");
+  assert.equal(kurusaCevir("1.234.567"), 123456700, "çoklu binlik");
+
+  // 1000 katı hatanın yakalandığı yer.
+  assert.equal(kurusaCevir("12.5"), 1250, "tek basamak → ondalık");
+  assert.equal(kurusaCevir("12.50"), 1250, "iki basamak → ondalık");
+  assert.equal(kurusaCevir("1234.56"), 123456, "iki basamak → ondalık");
+});
+
+test("para simgesi ve boşluklar atılıyor", () => {
+  // `toLocaleString("tr-TR")` bölünmez boşluk üretiyor; kopyala-yapıştır
+  // yapan kullanıcı onu da getiriyor.
+  assert.equal(kurusaCevir("1.234,56 ₺"), 123456);
+  assert.equal(kurusaCevir("1.234,56 ₺"), 123456);
+  assert.equal(kurusaCevir(" 1.234,56 TL "), 123456);
+});
+
+test("okunamayan tutarlar `null`, sıfır değil", () => {
+  // `0` dönseydi "tutar sıfırdan büyük olmalı" mesajı görünürdü ve kullanıcı
+  // yazdığı şeyin okunamadığını değil, yanlış olduğunu sanırdı.
+  for (const ham of ["", "   ", "abc", "1,234", "1,2,3", "-5", "1.23.4", "₺", null, undefined, {}]) {
+    assert.equal(kurusaCevir(ham), null, `"${ham}" null olmalı`);
+  }
+});
+
+test("üçten fazla ondalık basamak reddediliyor", () => {
+  // Kuruşun altı yok; sessizce yuvarlamak girilen sayıyı değiştirmek olurdu.
+  assert.equal(kurusaCevir("1,234"), null);
+  assert.equal(kurusaCevir("1.2345"), null);
+});
+
+// ─── Tarih ─────────────────────────────────────────────────────────────────
+
+test("tarih yerel gece yarısına çevriliyor", () => {
+  const ms = tarihiMsYap("2026-12-01");
+  const t = new Date(ms);
+  assert.equal(t.getFullYear(), 2026);
+  assert.equal(t.getMonth(), 11);
+  assert.equal(t.getDate(), 1);
+  assert.equal(t.getHours(), 0, "yerel gece yarısı olmalı");
+});
+
+test("olmayan tarih reddediliyor", () => {
+  // `new Date(2026, 1, 31)` hata vermiyor, 3 Mart'a kayıyor. Sessiz kayma
+  // kaydı yanlış aya yazardı.
+  assert.equal(tarihiMsYap("2026-02-31"), null);
+  assert.equal(tarihiMsYap("2026-13-01"), null);
+  assert.equal(tarihiMsYap("01.12.2026"), null);
+  assert.equal(tarihiMsYap(""), null);
+  assert.equal(tarihiMsYap(null), null);
+});
+
+// ─── Gider kaydı doğrulama ─────────────────────────────────────────────────
+
+const K_LISTE = [
+  { id: "k-dis", name: "Dış hizmet" },
+  { id: "k-pazar", name: "Pazarlama" },
+  { id: "k-eski", name: "Eski başlık", deleted_at_ms: 500 },
+];
+const KL_LISTE = [
+  { id: "kl-musavir", category_id: "k-dis", name: "Mali müşavir" },
+  { id: "kl-reklam", category_id: "k-pazar", name: "Instagram reklamı" },
+  { id: "kl-cikti", category_id: "k-dis", name: "Çıkarılmış", deleted_at_ms: 500 },
+];
+
+const GECERLI = {
+  kategoriId: "k-dis",
+  kalemId: "kl-musavir",
+  tutar: "1.250,00",
+  aciklama: "Aralık müşavirlik",
+  tarih: "2026-12-01",
+  yontem: "CASH",
+};
+
+const BAGLAM = { kategoriler: K_LISTE, kalemler: KL_LISTE, simdiMs: 777 };
+
+test("geçerli kayıt gövdesi sunucunun beklediği alanları taşıyor", () => {
+  const s = giderKaydiniDogrula(GECERLI, BAGLAM);
+  assert.equal(s.gecerli, true, s.mesaj);
+  assert.deepEqual(s.govde, {
+    type: "EXPENSE",
+    category: "OTHER",
+    category_id: "k-dis",
+    expense_item_id: "kl-musavir",
+    amount_minor: 125000,
+    payment_method: "CASH",
+    description: "Aralık müşavirlik",
+    occurred_at_ms: tarihiMsYap("2026-12-01"),
+    created_at_ms: 777,
+  });
+});
+
+test("gövdede `id` ve `tenant_id` YOK", () => {
+  // İkisini çağıran yer ekliyor (`adEklemeFormu`nun deseni). Buraya
+  // konsaydı saf fonksiyon kimlik üretmek zorunda kalırdı ve test
+  // rastgeleliği sınamak için kurgu kurardı.
+  const { govde } = giderKaydiniDogrula(GECERLI, BAGLAM);
+  assert.equal("id" in govde, false);
+  assert.equal("tenant_id" in govde, false);
+});
+
+test("alt kalem seçime bağlı", () => {
+  const s = giderKaydiniDogrula({ ...GECERLI, kalemId: "" }, BAGLAM);
+  assert.equal(s.gecerli, true, s.mesaj);
+  assert.equal(s.govde.expense_item_id, null);
+  assert.equal(s.govde.category_id, "k-dis");
+});
+
+test("ana kategori zorunlu", () => {
+  // Sunucu yalnızca "kalem varsa kategori de olsun" diyor; panel her kayıt
+  // için istiyor, çünkü kategorisiz bir panel kaydı raporda eski enum'ın
+  // "Diğer"ine düşer ve kırılım işe yaramaz hâle gelir.
+  for (const kategoriId of ["", null, undefined, "yok-boyle"]) {
+    const s = giderKaydiniDogrula({ ...GECERLI, kategoriId, kalemId: "" }, BAGLAM);
+    assert.equal(s.gecerli, false);
+    assert.equal(s.alan, "kategoriId");
+  }
+});
+
+test("çıkarılmış kategoriye yazılamıyor", () => {
+  // Liste arşivlenmiş satırları da taşıyor (rapor onların adını okuyor), o
+  // yüzden "listede var" kontrolü tek başına yetmiyor.
+  const s = giderKaydiniDogrula(
+    { ...GECERLI, kategoriId: "k-eski", kalemId: "" },
+    BAGLAM,
+  );
+  assert.equal(s.gecerli, false);
+  assert.equal(s.alan, "kategoriId");
+  assert.match(s.mesaj, /çıkarılmış/);
+});
+
+test("çıkarılmış alt kaleme yazılamıyor", () => {
+  const s = giderKaydiniDogrula({ ...GECERLI, kalemId: "kl-cikti" }, BAGLAM);
+  assert.equal(s.gecerli, false);
+  assert.equal(s.alan, "kalemId");
+});
+
+test("alt kalem BAŞKA kategorinin altındaysa reddediliyor", () => {
+  // Sunucunun bileşik yabancı anahtarı salonlar arası bağlamayı engelliyor
+  // ama AYNI salonda yanlış başlığa yazmayı engellemiyor: iki satır da aynı
+  // `tenant_id`yi taşıyor. Tutarlılığı sağlayan tek yer bu kontrol.
+  const s = giderKaydiniDogrula({ ...GECERLI, kalemId: "kl-reklam" }, BAGLAM);
+  assert.equal(s.gecerli, false);
+  assert.equal(s.alan, "kalemId");
+  assert.match(s.mesaj, /altında değil/);
+});
+
+test("boş açıklama reddediliyor ve alan adı doğru", () => {
+  for (const aciklama of ["", "   ", null, undefined]) {
+    const s = giderKaydiniDogrula({ ...GECERLI, aciklama }, BAGLAM);
+    assert.equal(s.gecerli, false);
+    assert.equal(s.alan, "aciklama");
+  }
+});
+
+test("açıklamanın başındaki ve sonundaki boşluk kırpılıyor", () => {
+  // Kırpılmazsa sunucudaki `btrim(description) <> ''` geçer ama raporda
+  // girintili görünür.
+  const s = giderKaydiniDogrula({ ...GECERLI, aciklama: "  Kira  " }, BAGLAM);
+  assert.equal(s.govde.description, "Kira");
+});
+
+test("sıfır ve okunamayan tutar AYRI mesaj veriyor", () => {
+  const sifir = giderKaydiniDogrula({ ...GECERLI, tutar: "0" }, BAGLAM);
+  assert.equal(sifir.alan, "tutar");
+  assert.match(sifir.mesaj, /sıfırdan büyük/);
+
+  const bozuk = giderKaydiniDogrula({ ...GECERLI, tutar: "abc" }, BAGLAM);
+  assert.equal(bozuk.alan, "tutar");
+  assert.match(bozuk.mesaj, /sayı olarak/);
+});
+
+test("tanınmayan ödeme yöntemi reddediliyor", () => {
+  // Sunucudaki `check` MULTISPORT'u kabul ediyor ama gider için anlamsız:
+  // spor kartı üye tahsilatı, salonun ödediği bir gider değil.
+  const s = giderKaydiniDogrula({ ...GECERLI, yontem: "MULTISPORT" }, BAGLAM);
+  assert.equal(s.gecerli, false);
+  assert.equal(s.alan, "yontem");
+});
+
+test("doğrulama girdileri DEĞİŞTİRMİYOR", () => {
+  // Listeler sunucudan gelen yanıtın kendisi ve panelin başka yerleri de
+  // onları okuyor.
+  const kopyaK = structuredClone(K_LISTE);
+  const kopyaKL = structuredClone(KL_LISTE);
+  giderKaydiniDogrula(GECERLI, { kategoriler: K_LISTE, kalemler: KL_LISTE });
+  assert.deepEqual(K_LISTE, kopyaK);
+  assert.deepEqual(KL_LISTE, kopyaKL);
+});
+
+// ─── Sunucuyla bağ ─────────────────────────────────────────────────────────
+
+test("gövdedeki alanlar `0012` ve `0002`deki kolonlarla örtüşüyor", () => {
+  // Elle yazılmış kolon adları. Yanlış yazılan biri hata vermiyor: PostgREST
+  // 400 dönüyor ve kullanıcı "Eklenemedi." görüyor, sebebi hiçbir yerde
+  // yazmıyor.
+  const sql =
+    readFileSync(join(BURADA, "../../supabase/migrations/0002_data_tables.sql"), "utf8") +
+    readFileSync(join(BURADA, "../../supabase/migrations/0012_defter_gider_kategorisi.sql"), "utf8");
+
+  const { govde } = giderKaydiniDogrula(GECERLI, BAGLAM);
+  for (const kolon of Object.keys(govde)) {
+    assert.match(
+      sql,
+      new RegExp(`\\b${kolon}\\b`),
+      `"${kolon}" migrasyonlarda geçmiyor — kolon adı yanlış yazılmış olabilir`,
+    );
+  }
+});
+
+/**
+ * `create table ... public.<ad> ( ... )` gövdesini çıkarır.
+ *
+ * Tablo adına sabitlemek ZORUNLU ve ilk yazımda değildi: `category` kolonu
+ * `gym_packages`te de var ve sabitlenmemiş regex onun kısıtını
+ * (`'INDIVIDUAL','DUET','GROUP'`) yakalayıp testi düşürdü. Yanlış tabloya
+ * bakan bir test, geçse de hiçbir şey söylemiyor.
+ */
+function tabloGovdesi(sql, ad) {
+  const bas = new RegExp(
+    `create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?public\\.${ad}\\s*\\(`,
+    "i",
+  ).exec(sql);
+  assert.ok(bas, `${ad} tablosu migrasyonda bulunamadı`);
+
+  let derinlik = 0;
+  for (let i = bas.index + bas[0].length - 1; i < sql.length; i++) {
+    if (sql[i] === "(") derinlik++;
+    else if (sql[i] === ")" && --derinlik === 0) {
+      return sql.slice(bas.index + bas[0].length, i);
+    }
+  }
+  assert.fail(`${ad} tablosunun parantezi kapanmıyor`);
+}
+
+test("`category: OTHER` sunucunun kabul ettiği bir değer", () => {
+  // Eski enum `not null` ve `check` listesi dışında bir değer yazmak her
+  // kaydı reddettirirdi.
+  const govdeSql = tabloGovdesi(
+    readFileSync(join(BURADA, "../../supabase/migrations/0002_data_tables.sql"), "utf8"),
+    "ledger_entries",
+  );
+  const { govde } = giderKaydiniDogrula(GECERLI, BAGLAM);
+  const kisit = /check\s*\(category in \(([^)]*)\)\)/.exec(govdeSql);
+  assert.ok(kisit, "`category` kontrol kısıtı okunamadı — migrasyon biçimi değişmiş olabilir");
+  assert.match(kisit[1], new RegExp(`'${govde.category}'`));
+});
+
+test("ödeme yöntemleri sunucunun `check` listesinin altkümesi", () => {
+  const govdeSql = tabloGovdesi(
+    readFileSync(join(BURADA, "../../supabase/migrations/0002_data_tables.sql"), "utf8"),
+    "ledger_entries",
+  );
+  const kisit = /check \(payment_method in \(([^)]*)\)\)/.exec(govdeSql);
+  assert.ok(kisit, "`payment_method` kontrol kısıtı okunamadı");
+  for (const kod of Object.keys(GIDER_YONTEMLERI)) {
+    assert.match(kisit[1], new RegExp(`'${kod}'`), `"${kod}" sunucuda yok`);
+  }
 });

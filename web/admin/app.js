@@ -48,13 +48,15 @@ import {
   kaldirmaBasariMesaji,
 } from "./davet.js";
 import { SIFRE_EN_AZ_UZUNLUK, sifreyiDogrula, sifreHataMesaji } from "./sifre.js";
-import { SEKME_VERISI } from "./sekmeler.js";
+import { SEKME_VERISI, tablolari } from "./sekmeler.js";
 import {
   giderAdiniDogrula,
   giderAgaci,
   kategoriCikarilabilir,
   arsivGovdesi,
   adGovdesi,
+  GIDER_YONTEMLERI,
+  giderKaydiniDogrula,
 } from "./gider.js";
 
 const $ = (id) => document.getElementById(id);
@@ -286,6 +288,7 @@ const CIZIMLER = {
   personel: { ciz: personeliCiz },
   finans: { ciz: finansiCiz },
   talepler: { ozel: talepleriYukle },
+  "gider-girisi": { ozel: giderGirisiYukle },
   "gider-kategorileri": { ozel: giderKategorileriYukle },
   duyurular: { ozel: duyurulariYukle },
   "uye-hesaplari": { ozel: uyeHesaplariYukle },
@@ -351,10 +354,46 @@ async function sekmeYukle(ad) {
     return;
   }
 
-  const suzgec = suzgecCubugu(tanim, () => tabloyuTazele(tanim, suzgec));
+  // Ek tablolar: sekmenin okuduğu ama SÜZMEDİĞİ tablolar. Bugün yalnızca
+  // finans kullanıyor (gider kategorilerinin adları için).
+  const ek = await ekTablolariOku(tanim);
+  if (ad !== aktifSekme) return;
+
+  const suzgec = suzgecCubugu(tanim, () => tabloyuTazele(tanim, suzgec, ek));
   $("icerik").appendChild(suzgec.kok);
   $("icerik").appendChild(suzgec.sonucKabi);
-  tabloyuTazele(tanim, suzgec);
+  tabloyuTazele(tanim, suzgec, ek);
+}
+
+/**
+ * Sekmenin ana tablosu DIŞINDAKİ tabloları okur.
+ *
+ * `tablolari()` sekmenin gösterdiği tabloların tamamını veriyor; ana tablo
+ * ayrı ele alınıyor çünkü süzgeç, sıralama ve arama ona ait. Geri kalanlar
+ * çizime bağlam olarak gidiyor.
+ *
+ * ### Arşivlenmiş satırlar BURADA süzülmüyor
+ *
+ * `silinmemisler` BİLEREK uygulanmıyor — ana tabloda uygulanıyor, burada
+ * değil. Sebebi gider kategorileri: çıkarılmış bir kategorinin adını okuyacak
+ * başka yer yok ve geçmiş gider kayıtları ona bağlı kalıyor (`0011`de silme
+ * tam bu yüzden yumuşak). Süzülseydi Mart'ta yazılmış bir gider, kategori
+ * Eylül'de çıkarıldığında raporda isimsiz kalırdı.
+ *
+ * ### Okuma düşerse sekme ÇİZİLMEYE devam ediyor
+ *
+ * Ek tablo bağlam, veri değil. Düştüğünde rapor eski enum etiketleriyle
+ * çizilmeye devam ediyor; sekmeyi tamamen boş göstermek, yan bilgisi
+ * yüzünden asıl veriyi saklamak olurdu.
+ */
+async function ekTablolariOku(tanim) {
+  const ekler = {};
+  for (const tablo of tablolari(tanim)) {
+    if (tablo === tanim.tablo) continue;
+    const sonuc = await istemci.oku(tablo);
+    ekler[tablo] = sonuc.tur === "tamam" ? sonuc.satirlar : [];
+  }
+  return ekler;
 }
 
 /**
@@ -363,7 +402,7 @@ async function sekmeYukle(ad) {
  * Yalnızca sonuç kabı yenileniyor, süzgeç çubuğu değil: çubuk da yeniden
  * çizilseydi arama kutusu her tuşta odağı kaybederdi.
  */
-function tabloyuTazele(tanim, suzgec) {
+function tabloyuTazele(tanim, suzgec, ek = {}) {
   const suzulen = suz(acikSatirlar, {
     sorgu: suzgec.sorgu(),
     alanlar: tanim.ara ?? [],
@@ -386,7 +425,7 @@ function tabloyuTazele(tanim, suzgec) {
     suzgec.sonucKabi.appendChild(bos);
     return;
   }
-  suzgec.sonucKabi.appendChild(tanim.ciz(suzulen));
+  suzgec.sonucKabi.appendChild(tanim.ciz(suzulen, ek));
 }
 
 /** Arama kutusu, tarih aralığı ve sayaçtan oluşan çubuk. */
@@ -825,8 +864,9 @@ function hakedisYaz(basisPoints) {
  *
  * ### Neden panelde, uygulamada değil
  * Listeyi kurmak ayda bir yapılan, klavye ve geniş ekran isteyen bir iş.
- * Uygulama bu listeyi KULLANACAK (gider girişinde seçilecek) ama
- * düzenlemeyecek. Gerekçe `roller.js` → `PANEL_OZEL_GEREKCE`.
+ * Gerekçe `roller.js` → `PANEL_OZEL_GEREKCE`. Giderin KENDİSİ de panelden
+ * giriliyor (salon sahibinin kararı, 01.12.2026 — bkz. `giderGirisiYukle`);
+ * bu iki karar ayrı ve bu ekran yalnızca sözlüğü tutuyor.
  *
  * ### Her işlem TEK SATIRLIK yazma
  * Panelde işlem bütünlüğü yok. Bir kategoriyi alt kalemleriyle birlikte
@@ -1153,6 +1193,303 @@ function adEklemeFormu({ baslik, yerTutucu, kardesler, govdeYap }) {
   });
 
   return form;
+}
+
+/**
+ * Gider girişi — ayda bir girilen sabit giderlerin yazıldığı yer.
+ *
+ * ### Neden panelde
+ * Salon sahibinin kararı (01.12.2026). Soru "ayda bir girilen ~25 sabit
+ * gideri kim nereden yazacak" diye sorulmuştu; telefondan yazılacak olsaydı
+ * iş gider tablolarının senkronizasyona girmesi olurdu. Panelden yazılması
+ * `kararlar.md` → "Panelin finans bölümü rapor, kayıt dökümü değil"
+ * kararını DARALTIYOR: rapor hâlâ rapor, sabit gider girişi istisna.
+ *
+ * ### Burada kopyalanan iş kuralı YOK
+ * `supabase.js` → `yaz` ölçütü: panel yalnızca uygulamanın iş kuralı
+ * taşımadığı yollara yazar. `ledger_entries` o listede değildi çünkü
+ * `LedgerRepository.record` iki kural tutuyordu (tutar pozitif, açıklama boş
+ * değil); ikisi de artık sunucuda ve açıklama kuralı oraya tam bu yüzden
+ * taşındı (`0012`). Formdaki kontroller kuralın kopyası değil, aynı kuralın
+ * MESAJI — gerekçesi `gider.js` başında.
+ *
+ * Uygulamanın HESAPLADIĞI kayıtlar (hakediş, market satışı, üyelik
+ * tahakkuku) buradan yazılmıyor: ayrım tablo değil YOL.
+ *
+ * ### Form yazdıktan sonra KAPANMIYOR
+ * Ayda 25 satır giriliyor. `adEklemeFormu`nun yaptığı gibi sekmeyi yeniden
+ * yüklemek tarih, yöntem ve kategori seçimini her satırda sıfırlardı — 25
+ * kez. Bunun yerine yalnızca tutar temizleniyor ve yazılan satır alttaki
+ * döküme ekleniyor; bir sonraki kalem için yapılacak iş: seç, tutarı yaz,
+ * Enter.
+ */
+async function giderGirisiYukle(ad) {
+  const [katSonuc, kalSonuc, defterSonuc] = await Promise.all([
+    istemci.oku("expense_categories", { order: "sort_order.asc" }),
+    istemci.oku("expense_items", { order: "sort_order.asc" }),
+    istemci.oku("ledger_entries", { order: "occurred_at_ms.desc" }),
+  ]);
+
+  for (const sonuc of [katSonuc, kalSonuc, defterSonuc]) {
+    if (sonuc.tur === "oturumsuz") {
+      hataYaz("giris-hata", "Oturumunuzun süresi doldu, tekrar giriş yapın.");
+      return goster("giris");
+    }
+    if (sonuc.tur !== "tamam") return hataYaz("panel-hata", sonuc.mesaj);
+  }
+  if (ad !== aktifSekme) return;
+
+  const kategoriler = katSonuc.satirlar;
+  const kalemler = kalSonuc.satirlar;
+  const agac = giderAgaci(kategoriler, kalemler);
+
+  const kap = document.createElement("div");
+
+  if (agac.length === 0) {
+    // Kategorisiz gider yazılamıyor (`gider.js` → `giderKaydiniDogrula`), o
+    // yüzden form hiç çizilmiyor: boş seçim listesiyle dolu bir form,
+    // doldurulup reddedilen bir form olurdu.
+    const bos = document.createElement("p");
+    bos.className = "alt";
+    bos.textContent =
+      "Önce gider kategorisi eklemeniz gerekiyor. Gider Kategorileri " +
+      "sekmesinden ana kategori ve alt kalem ekleyebilirsiniz.";
+    kap.appendChild(bos);
+    $("icerik").appendChild(kap);
+    return;
+  }
+
+  const dokumKabi = document.createElement("div");
+
+  kap.appendChild(giderFormu(agac, kategoriler, kalemler, (yazilan) => {
+    // Yazılan satır listenin başına ekleniyor; sunucudan tekrar okumak
+    // gerekmiyor ve okumak formu bekletirdi.
+    defterSonuc.satirlar.unshift(yazilan);
+    dokumuCiz(dokumKabi, defterSonuc.satirlar, kategoriler, kalemler);
+  }));
+
+  kap.appendChild(bolumBasligi("Son girilen giderler"));
+  dokumuCiz(dokumKabi, defterSonuc.satirlar, kategoriler, kalemler);
+  kap.appendChild(dokumKabi);
+
+  $("icerik").appendChild(kap);
+}
+
+/** Gider girişi formu. */
+function giderFormu(agac, kategoriler, kalemler, yazildi) {
+  const form = document.createElement("form");
+  form.className = "gider-giris";
+
+  const bugun = new Date();
+  const ikiHane = (s) => String(s).padStart(2, "0");
+
+  const tarih = alanli("Tarih", "date");
+  tarih.girdi.value =
+    `${bugun.getFullYear()}-${ikiHane(bugun.getMonth() + 1)}-${ikiHane(bugun.getDate())}`;
+
+  const kategori = alanli("Ana kategori", "select");
+  for (const k of agac) kategori.girdi.appendChild(secenek(k.id, k.name));
+
+  const kalem = alanli("Alt kalem", "select");
+
+  const tutar = alanli("Tutar", "text");
+  tutar.girdi.placeholder = "1.250,00";
+  // `type="number"` DEĞİL: tarayıcının sayı girdisi ondalık ayıracını
+  // yerelleştirmede tutarsız davranıyor ve virgülle yazılan değeri bazı
+  // yapılandırmalarda boş string olarak veriyor. Metin alıp `kurusaCevir`
+  // ile okumak, biçimi tek yerde ve sınanabilir tutuyor.
+  tutar.girdi.inputMode = "decimal";
+
+  const aciklama = alanli("Açıklama", "text");
+  aciklama.girdi.maxLength = 200;
+
+  const yontem = alanli("Yöntem", "select");
+  for (const [kod, etiket] of Object.entries(GIDER_YONTEMLERI)) {
+    yontem.girdi.appendChild(secenek(kod, etiket));
+  }
+
+  // Açıklama seçilen kalemin adıyla dolduruluyor — ama KULLANICI yazdıysa
+  // dokunulmuyor. 25 satırın çoğunda açıklama kalemin adının aynısı olacak;
+  // her satırda elle yazmak işin yarısını gereksiz kılardı. Üzerine yazmak
+  // ise kullanıcının yazdığını silmek olurdu.
+  let aciklamaElle = false;
+  aciklama.girdi.addEventListener("input", () => {
+    aciklamaElle = aciklama.girdi.value.trim() !== "";
+  });
+
+  const varsayilanAciklama = () => {
+    if (aciklamaElle) return;
+    const secili = kalemler.find((k) => k.id === kalem.girdi.value);
+    const anaKategori = agac.find((k) => k.id === kategori.girdi.value);
+    aciklama.girdi.value = secili?.name ?? anaKategori?.name ?? "";
+  };
+
+  const kalemleriTazele = () => {
+    const secili = agac.find((k) => k.id === kategori.girdi.value);
+    kalem.girdi.innerHTML = "";
+    // Alt kalem seçime bağlı: salon sahibi gideri yalnızca ana başlığa
+    // yazmak isteyebilir ("Pazarlama", kalem yok).
+    kalem.girdi.appendChild(secenek("", "— yok —"));
+    for (const k of secili?.kalemler ?? []) {
+      kalem.girdi.appendChild(secenek(k.id, k.name));
+    }
+    varsayilanAciklama();
+  };
+
+  kategori.girdi.addEventListener("change", kalemleriTazele);
+  kalem.girdi.addEventListener("change", varsayilanAciklama);
+  kalemleriTazele();
+
+  const dugme = document.createElement("button");
+  dugme.type = "submit";
+  dugme.textContent = "Gideri kaydet";
+
+  const durum = document.createElement("span");
+  durum.className = "alt";
+
+  form.append(
+    tarih.kok, kategori.kok, kalem.kok, tutar.kok, aciklama.kok, yontem.kok,
+  );
+  const alt = document.createElement("div");
+  alt.className = "gider-giris-alt";
+  alt.append(dugme, durum);
+  form.appendChild(alt);
+
+  form.addEventListener("submit", async (olay) => {
+    olay.preventDefault();
+    if (dugme.disabled) return;
+
+    // Önceki hatanın işareti temizleniyor: kalırsa düzeltilmiş bir alan
+    // kırmızı görünmeye devam eder.
+    for (const a of [tarih, kategori, kalem, tutar, aciklama, yontem]) {
+      a.girdi.classList.remove("girdi-hata");
+    }
+
+    const kontrol = giderKaydiniDogrula(
+      {
+        kategoriId: kategori.girdi.value,
+        kalemId: kalem.girdi.value,
+        tutar: tutar.girdi.value,
+        aciklama: aciklama.girdi.value,
+        tarih: tarih.girdi.value,
+        yontem: yontem.girdi.value,
+      },
+      { kategoriler, kalemler },
+    );
+
+    if (!kontrol.gecerli) {
+      durum.textContent = kontrol.mesaj;
+      const alanlar = {
+        kategoriId: kategori, kalemId: kalem, tutar, aciklama,
+        tarih, yontem,
+      };
+      const hatali = alanlar[kontrol.alan];
+      if (hatali) {
+        hatali.girdi.classList.add("girdi-hata");
+        hatali.girdi.focus();
+      }
+      return;
+    }
+
+    dugme.disabled = true;
+    durum.textContent = "Kaydediliyor…";
+
+    const simdi = Date.now();
+    const satir = {
+      // Kimlik istemcide üretiliyor; `adEklemeFormu`daki desen.
+      id: `gider-${simdi}-${Math.random().toString(36).slice(2, 8)}`,
+      tenant_id: aktifTenant,
+      ...kontrol.govde,
+    };
+    const sonuc = await istemci.yaz("ledger_entries", satir);
+
+    dugme.disabled = false;
+
+    if (sonuc.tur !== "tamam") {
+      durum.textContent = sonuc.mesaj ?? "Kaydedilemedi.";
+      return;
+    }
+
+    durum.textContent = `${tutarYaz(satir.amount_minor)} kaydedildi.`;
+    // Yalnızca tutar ve açıklama temizleniyor; tarih, kategori ve yöntem
+    // duruyor, çünkü sıradaki kalem büyük olasılıkla aynı gün ve aynı
+    // başlık altında.
+    tutar.girdi.value = "";
+    aciklamaElle = false;
+    varsayilanAciklama();
+    tutar.girdi.focus();
+    yazildi(satir);
+  });
+
+  return form;
+}
+
+/**
+ * Etiketli bir girdi.
+ *
+ * Etiket `<label>` olarak bağlanıyor, `placeholder` ile değil: `placeholder`
+ * değer yazıldığı anda kayboluyor ve kullanıcı hangi alanda olduğunu
+ * göremiyor. Altı alanlı bir formda bu, dolu bir formu okunamaz yapardı.
+ */
+let alanSayaci = 0;
+function alanli(etiket, tur) {
+  const kok = document.createElement("div");
+  kok.className = "gider-alan";
+
+  const kimlik = `gider-alan-${++alanSayaci}`;
+  const yazi = document.createElement("label");
+  yazi.textContent = etiket;
+  yazi.htmlFor = kimlik;
+
+  const girdi = document.createElement(tur === "select" ? "select" : "input");
+  girdi.id = kimlik;
+  if (tur !== "select") girdi.type = tur;
+
+  kok.append(yazi, girdi);
+  return { kok, girdi };
+}
+
+function secenek(deger, metin) {
+  const o = document.createElement("option");
+  o.value = deger;
+  o.textContent = metin;
+  return o;
+}
+
+/**
+ * Son girilen giderlerin dökümü.
+ *
+ * Yalnızca `category_id` taşıyan GİDER satırları: bu ekrandan yazılanlar.
+ * Uygulamanın yazdıkları (hakediş, market satışı) burada gösterilmiyor —
+ * onların yeri finans sekmesi ve buraya karıştırmak "ben bunu girmedim"
+ * sorusunu doğurur.
+ */
+function dokumuCiz(kap, satirlar, kategoriler, kalemler) {
+  const adlar = new Map(
+    [...kategoriler, ...kalemler].filter((k) => k?.id).map((k) => [k.id, k.name]),
+  );
+
+  const girilenler = (satirlar ?? [])
+    .filter((s) => s.type === "EXPENSE" && s.category_id)
+    .slice(0, 20);
+
+  kap.innerHTML = "";
+  if (girilenler.length === 0) {
+    kap.appendChild(bosSatir("Bu ekrandan henüz gider girilmemiş."));
+    return;
+  }
+
+  kap.appendChild(tabloYap(
+    ["Tarih", "Kategori", "Kalem", "Tutar", "Yöntem", "Açıklama"],
+    girilenler.map((s) => [
+      tarihYaz(s.occurred_at_ms),
+      adlar.get(s.category_id) ?? "—",
+      s.expense_item_id ? (adlar.get(s.expense_item_id) ?? "—") : "—",
+      tutarYaz(s.amount_minor),
+      FINANS_YONTEM_ETIKETLERI[s.payment_method] ?? s.payment_method,
+      s.description,
+    ]),
+  ));
 }
 
 /**
@@ -2176,7 +2513,7 @@ function randevulariCiz(satirlar) {
  * rozetle işaretleniyorlar. Uygulamadaki finans ekranı da aynısını yapıyor;
  * ikisi ayrışsaydı aynı defter iki yerde iki farklı ciro gösterirdi.
  */
-function finansiCiz(satirlar) {
+function finansiCiz(satirlar, ek = {}) {
   const kap = document.createElement("div");
   const ozet = defterOzeti(satirlar);
   const iptaller = iptalEdilenKimlikler(satirlar);
@@ -2203,7 +2540,10 @@ function finansiCiz(satirlar) {
   kap.appendChild(seyirTablosu(aylikSeyir(satirlar, Date.now(), 6)));
 
   kap.appendChild(bolumBasligi("Kategoriye göre"));
-  const kategoriler = kategoriKirilimi(satirlar);
+  // Gider kategorileri etiket için geçiyor: panelden girilen her gider eski
+  // enum'da `OTHER` yazıyor, liste olmasa hepsi tek "Diğer" satırında
+  // toplanırdı.
+  const kategoriler = kategoriKirilimi(satirlar, ek.expense_categories);
   kap.appendChild(kategoriler.length === 0 ? bosSatir() : tabloYap(
     ["Kategori", "Tahsilat", "Gider", "Bekleyen"],
     kategoriler.map((s) => [

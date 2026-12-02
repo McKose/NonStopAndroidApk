@@ -206,8 +206,21 @@ export class SupabaseClient {
    * `member_accounts` (üye ↔ hesap bağı). İkisi de web'e ait; uygulama
    * ikisini de bilmiyor, okumuyor, yazmıyor. Yani kopyalanan bir kural yok.
    *
-   * Üye, paket, randevu, defter gibi tablolara buradan yazılmıyor ve
-   * yazılmamalı.
+   * Üye, paket, randevu gibi tablolara buradan yazılmıyor ve yazılmamalı.
+   *
+   * (`ledger_entries` bu cümleden ÇIKARILDI, 01.12.2026 — ve çıkarılması bir
+   * istisna değil, ölçütün karşılanması. Tablo listede değildi çünkü
+   * `LedgerRepository.record` iki kural tutuyordu: tutar pozitif, açıklama
+   * boş değil. İkisi de artık sunucuda — `amount_minor > 0` baştan vardı,
+   * açıklama kuralı `0012`de taşındı. Kural panelde kopyalanmak zorunda
+   * kalacaktı; kopyalanmak yerine veritabanına taşındı, yani panelin
+   * yazdığı yolda kopyalanan hiçbir kural yok.
+   *
+   * Panel yalnızca ELLE GİRİLEN gideri yazıyor. Uygulamanın HESAPLADIĞI
+   * defter kayıtları — hakediş, market satışı, üyelik tahakkuku — buradan
+   * yazılmıyor ve yazılmamalı: onlar gerçek iş kuralı taşıyor ve kuralları
+   * ortak Kotlin modülünde. Ayrım tablo değil YOL: aynı tabloya iki farklı
+   * sebeple yazılıyor ve yalnızca kuralsız olanı panele ait.)
    *
    * (`member_link_requests` de bu listeye katıldı: üyenin kendi yazdığı kayıt
    * isteğini personel yalnızca "bağlandı/reddedildi" olarak işaretliyor. İş

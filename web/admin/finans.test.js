@@ -21,11 +21,26 @@ import { aktifDefterKayitlari, iptalEdilenKimlikler } from "./domain.js";
 
 const AN = new Date(2026, 7, 15, 12, 0).getTime(); // 15 Ağustos 2026, yerel
 
+/**
+ * Örnek defter satırı.
+ *
+ * DİKKAT: alanlar tek tek sayılıyor, yani burada YAZILMAYAN bir alanı testten
+ * geçirmek sessizce düşüyor. `category_id` eklenirken tam bu yaşandı: testler
+ * alanı geçiriyor, yardımcı atıyor, kırılım onu hiç görmüyordu — ve hata
+ * mesajı "etiket yanlış" diyordu, oysa alan hiç ulaşmamıştı. Yeni bir kolon
+ * eklendiğinde buraya da eklenmeli.
+ *
+ * Yayma (`...alanlar`) ile değiştirilmedi: sayılan liste, sunucudaki satırın
+ * şeklini teste yazılı hâlde tutuyor ve uydurma bir alanı yazım hatası olarak
+ * yakalanabilir kılıyor. Bedeli bu not.
+ */
 function kayit(alanlar = {}) {
   return {
     id: alanlar.id ?? "k1",
     type: alanlar.type ?? "PAYMENT",
     category: alanlar.category ?? "MEMBERSHIP",
+    category_id: alanlar.category_id ?? null,
+    expense_item_id: alanlar.expense_item_id ?? null,
     amount_minor: alanlar.amount_minor ?? 100_00,
     payment_method: alanlar.payment_method ?? "CASH",
     description: alanlar.description ?? "kayıt",
@@ -168,6 +183,81 @@ test("her bilinen kategorinin etiketi var", () => {
   for (const kod of Object.keys(FINANS_KATEGORI_ETIKETLERI)) {
     assert.ok(kategoriEtiketi(kod).length > 0, `${kod} etiketsiz`);
   }
+});
+
+// ─── Gider kategorisi kırılımı (`0012`) ─────────────────────────────────────
+//
+// İki taksonomi aynı raporda: panel öncesi satırlarda eski enum, panelden
+// girilenlerde salonun kendi kategorisi. Yalnızca birine bakmak bilgi kaybı.
+
+const GIDER_KATEGORILERI = [
+  { id: "gk-dis", name: "Dış hizmet" },
+  { id: "gk-pazar", name: "Pazarlama" },
+  { id: "gk-eski", name: "Eski başlık", deleted_at_ms: 500 },
+];
+
+test("`category_id` doluysa salonun kendi adı kullanılıyor", () => {
+  const satirlar = kategoriKirilimi(
+    [kayit({ id: "a", category: "OTHER", category_id: "gk-dis", type: "EXPENSE" })],
+    GIDER_KATEGORILERI,
+  );
+  assert.equal(satirlar[0].kod, "gk-dis");
+  assert.equal(satirlar[0].etiket, "Dış hizmet");
+});
+
+test("panelden girilen giderler `OTHER`da toplanmıyor", () => {
+  // Hepsi `category: "OTHER"` yazıyor. Gruplama eski enum'a bakarsaydı iki
+  // ayrı başlık tek satıra inerdi ve kırılımın tüm değeri giderdi.
+  const satirlar = kategoriKirilimi(
+    [
+      kayit({ id: "a", category: "OTHER", category_id: "gk-dis", type: "EXPENSE", amount_minor: 100_00 }),
+      kayit({ id: "b", category: "OTHER", category_id: "gk-pazar", type: "EXPENSE", amount_minor: 200_00 }),
+    ],
+    GIDER_KATEGORILERI,
+  );
+  assert.equal(satirlar.length, 2);
+  assert.deepEqual(satirlar.map((s) => s.etiket), ["Pazarlama", "Dış hizmet"]);
+});
+
+test("eski ve yeni taksonomi aynı raporda yan yana durabiliyor", () => {
+  // Geçmiş kayıtlar geriye dönük doldurulmadı; ikisi birlikte görünmek
+  // zorunda.
+  const satirlar = kategoriKirilimi(
+    [
+      kayit({ id: "a", category: "COMMISSION", type: "EXPENSE", amount_minor: 500_00 }),
+      kayit({ id: "b", category: "OTHER", category_id: "gk-dis", type: "EXPENSE", amount_minor: 100_00 }),
+    ],
+    GIDER_KATEGORILERI,
+  );
+  assert.deepEqual(satirlar.map((s) => s.etiket), ["Hakediş", "Dış hizmet"]);
+});
+
+test("çıkarılmış kategori raporda işaretleniyor", () => {
+  // Salon sahibi raporda gördüğü başlığı giriş ekranında bulamadığında
+  // sebebini bilmeli.
+  const satirlar = kategoriKirilimi(
+    [kayit({ id: "a", category: "OTHER", category_id: "gk-eski", type: "EXPENSE" })],
+    GIDER_KATEGORILERI,
+  );
+  assert.equal(satirlar[0].etiket, "Eski başlık (çıkarılmış)");
+});
+
+test("liste geçirilmezse eski etikete düşülüyor, kimlik ham gösterilmiyor", () => {
+  // Yabancı anahtar kategorinin var olmasını garanti ediyor; eksik olan şey
+  // listenin çağıran yere ulaşmış olması. Ham kimlik okunmaz olurdu.
+  const satirlar = kategoriKirilimi([
+    kayit({ id: "a", category: "OTHER", category_id: "gk-dis", type: "EXPENSE" }),
+  ]);
+  assert.equal(satirlar[0].etiket, "Diğer");
+  assert.equal(satirlar[0].kod, "gk-dis", "gruplama yine kimliğe göre");
+});
+
+test("adı boş olan kategori etiketsiz kalmıyor", () => {
+  const satirlar = kategoriKirilimi(
+    [kayit({ id: "a", category: "OTHER", category_id: "gk-bos", type: "EXPENSE" })],
+    [{ id: "gk-bos", name: "   " }],
+  );
+  assert.equal(satirlar[0].etiket, "Diğer");
 });
 
 // ─── Ödeme yöntemi ──────────────────────────────────────────────────────────

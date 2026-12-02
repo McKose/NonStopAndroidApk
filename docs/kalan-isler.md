@@ -15,11 +15,17 @@ ama **tanımlıymış**. Bu daha sinsi bir hata — eksik sanılan bir ayar, asl
 çalışan bir akışı "zaten bozuk" sandırıyor. Bir maddenin durumu belgeden
 değil, kaynağından doğrulanmalı.
 
-Son gözden geçirme: 30 Kasım 2026, `master` (`573d801`).
+Son gözden geçirme: 1 Aralık 2026, `master` (`e1a2ef7`).
 
 ---
 
-## Sürmekte: gider kategorileri (ana kategori + alt kalem)
+## Tamamlandı: gider kategorileri (ana kategori + alt kalem)
+
+Dört adımın dördü de bitti. Bölüm **dizinde kalıyor** çünkü burası projenin
+tek dizini ve biten bir işin kaydı, yapılmamış bir işin kaydı kadar değerli:
+bu belgenin başında yazılı olan hata (kapanan maddelerin "yapılacak"
+görünmeye devam etmesi) tam da bunun tersiydi. Bir sonraki okuyan, gider
+akışının bugün nereden nereye gittiğini buradan görüyor.
 
 Salon sahibinin isteği (09.11.2026): sabit gider listesi **eklenebilir
 çıkarılabilir** olmalı — "ileride pazarlama alanında ya da dış hizmet alanında
@@ -29,7 +35,8 @@ ek bir gider kalemi çıkabilir". Yani kategoriler kod değil **veri**.
 |---|---|---|
 | 1 | `expense_categories` + `expense_items` tabloları, erişim kuralları, testler | **yapıldı**, canlıya uygulandı |
 | 2 | Panelde yönetim ekranı: ekle / yeniden adlandır / çıkar | **yapıldı** |
-| 3 | Gider KAYDININ bu listeye bağlanması | **kapsamı belirlenmedi**, aşağıya bakın |
+| 3a | `ledger_entries` kolonları + uygulama tarafı eşitliği | **yapıldı** |
+| 3b | Panelde gider girişi formu + raporun yeni kategoriye göre kırılması | **yapıldı** |
 
 **İSTEK KARŞILANDI.** Salon sahibi listeyi bugün panelden düzenleyebiliyor:
 **Gider Kategorileri** sekmesi (Finans'ın yanında, ADMIN + MANAGER). Canlıda
@@ -38,25 +45,39 @@ kategorisi (Üyelik, Market, Hakediş): silinemiyor çünkü kodun yazdığı ka
 oraya gidiyor, adları değiştirilebiliyor. Gerekçeler `supabase/README.md` →
 "Gider kategorileri".
 
-**3. adım HENÜZ TANIMLI DEĞİL ve sebebi bir kapsam sorusu, teknik değil.**
-Liste var ama hiçbir gider kaydı ona bağlı değil; kayıtlar hâlâ eski 8 değerli
-`ledger_entries.category` kolonunu kullanıyor. Bağlamanın nereye yapılacağı
-şuna bağlı: **ayda bir girilen 25 sabit gideri kim, nereden yazacak?**
+**Giriş de PANELDEN** (salon sahibinin kararı, 01.12.2026). Soru "ayda bir
+girilen 25 sabit gideri kim nereden yazacak" diye sorulmuştu; telefondan
+yazılacak olsaydı iş tabloların senkronizasyona girmesi olurdu. Panelden
+yazılması `kararlar.md` → "Panelin finans bölümü rapor, kayıt dökümü değil"
+kararını daraltıyor: rapor hâlâ rapor, ama sabit gider girişi istisna.
 
-- Telefondan yazılacaksa iş uygulamada: iki seviyeli seçim listesi, yani
-  tabloların senkronizasyona girmesi (Room varlıkları, `SyncTable`, şema
-  sürümü).
-- Panelden yazılacaksa iş bambaşka: panelin finans bölümü bugün **rapor**,
-  kayıt girişi yok (`kararlar.md` → "Panelin finans bölümü rapor, kayıt
-  dökümü değil") ve o kararın yeniden ele alınması gerekir.
+**3a yapıldı** (`0012`): `ledger_entries`e `category_id` ve `expense_item_id`
+geldi, ikisi de `null` kabul ediyor. Yanında iki kısıt: boş açıklama
+reddediliyor ve alt kalem varsa ana kategori zorunlu. Gerekçeler
+`supabase/README.md` → "Gider kategorileri".
 
-İkisi aynı işin iki yarısı değil, iki ayrı iş. Salon sahibine soruldu.
-
-**3. adımın ayrı olmasının sebebi teknik:** `RowPayloadColumnsTest` gönderilen
-JSON'un sunucu kolonlarıyla birebir eşit olmasını istiyor, yani
+**3a ile 3b'nin ayrılmasının sebebi teknik:** `RowPayloadColumnsTest`
+gönderilen JSON'un sunucu kolonlarıyla birebir eşit olmasını istiyor, yani
 `ledger_entries`e kolon eklendiği an Kotlin tarafı (payload, Room varlığı,
-ayrıştırıcı, şema sürümü) aynı commit'te değişmek zorunda. Yeni tablolar o
-testi hiç ilgilendirmedi; bu yüzden 1. adım tek başına güvenle gönderildi.
+ayrıştırıcı, şema sürümü) aynı commit'te değişmek zorunda. Kotlin bu ortamda
+derlenemiyor (Android eklentisi Google'ın Maven deposundan çözülemiyor, ağ
+izni yok) — tek derleyici CI. O yüzden kolonlar ve Kotlin eşitliği tek başına
+yeşile alınıyor, panel formu temiz zemine kuruluyor.
+
+**3b yapıldı:** **Gider Girişi** sekmesi (Finans ile Gider Kategorileri
+arasında, ADMIN + MANAGER). Tarih, iki seviyeli seçim, tutar, açıklama ve
+yöntem; altında son girilenlerin dökümü. Form yazdıktan sonra kapanmıyor —
+ayda 25 satır giriliyor ve tarih/kategori/yöntem seçimini her satırda
+sıfırlamak işin yarısını gereksiz kılardı.
+
+Finans raporu da `category_id`ye göre kırılıyor; boş olan satırlarda eski
+`category` enum'ı kullanılmaya devam ediyor, çünkü mevcut kayıtların tek
+etiketi o. Çıkarılmış kategori raporda "(çıkarılmış)" diye işaretleniyor.
+
+Sekme `PANEL_OZEL` **değil**, `FINANCE`a bağlı: elle gider yazmak
+uygulamanın finans alanının parçası ve panelde ayrı sekme olması yalnızca
+bir gösterim kararı (`satislar` → `MARKET` ile aynı gerekçe). Böylece
+görünürlüğü Kotlin'deki `RoleAccess` ile makineyle karşılaştırılıyor.
 
 ---
 

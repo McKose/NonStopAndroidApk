@@ -87,9 +87,12 @@
         <button data-sekme="satislar">Satışlar</button>
         <button data-sekme="personel">Personel</button>
         <button data-sekme="finans">Finans</button>
-        <!-- Finans'ın hemen yanında, çünkü onun sözlüğü: gider kaydı bu
-             listeden seçiliyor. Araya başka bir sekme girse ikisinin ilişkisi
-             görünmez olurdu. -->
+        <!-- Üçü ard arda ve sıra bilinçli: Finans raporu okur, Gider Girişi
+             yazar, Gider Kategorileri ikisinin de kullandığı sözlüğü tutar.
+             Araya başka bir sekme girse ilişkileri görünmez olurdu.
+             Giriş, sözlükten ÖNCE: ayda bir yapılan iş o, kategori düzenlemek
+             ise yılda birkaç kez. -->
+        <button data-sekme="gider-girisi">Gider Girişi</button>
         <button data-sekme="gider-kategorileri">Gider Kategorileri</button>
         <button data-sekme="talepler">Talepler</button>
         <button data-sekme="duyurular">Duyurular</button>
