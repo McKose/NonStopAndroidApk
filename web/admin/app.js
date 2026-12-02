@@ -48,7 +48,7 @@ import {
   kaldirmaBasariMesaji,
 } from "./davet.js";
 import { SIFRE_EN_AZ_UZUNLUK, sifreyiDogrula, sifreHataMesaji } from "./sifre.js";
-import { SEKME_VERISI } from "./sekmeler.js";
+import { SEKME_VERISI, tablolari } from "./sekmeler.js";
 import {
   giderAdiniDogrula,
   giderAgaci,
@@ -351,10 +351,46 @@ async function sekmeYukle(ad) {
     return;
   }
 
-  const suzgec = suzgecCubugu(tanim, () => tabloyuTazele(tanim, suzgec));
+  // Ek tablolar: sekmenin okuduğu ama SÜZMEDİĞİ tablolar. Bugün yalnızca
+  // finans kullanıyor (gider kategorilerinin adları için).
+  const ek = await ekTablolariOku(tanim);
+  if (ad !== aktifSekme) return;
+
+  const suzgec = suzgecCubugu(tanim, () => tabloyuTazele(tanim, suzgec, ek));
   $("icerik").appendChild(suzgec.kok);
   $("icerik").appendChild(suzgec.sonucKabi);
-  tabloyuTazele(tanim, suzgec);
+  tabloyuTazele(tanim, suzgec, ek);
+}
+
+/**
+ * Sekmenin ana tablosu DIŞINDAKİ tabloları okur.
+ *
+ * `tablolari()` sekmenin gösterdiği tabloların tamamını veriyor; ana tablo
+ * ayrı ele alınıyor çünkü süzgeç, sıralama ve arama ona ait. Geri kalanlar
+ * çizime bağlam olarak gidiyor.
+ *
+ * ### Arşivlenmiş satırlar BURADA süzülmüyor
+ *
+ * `silinmemisler` BİLEREK uygulanmıyor — ana tabloda uygulanıyor, burada
+ * değil. Sebebi gider kategorileri: çıkarılmış bir kategorinin adını okuyacak
+ * başka yer yok ve geçmiş gider kayıtları ona bağlı kalıyor (`0011`de silme
+ * tam bu yüzden yumuşak). Süzülseydi Mart'ta yazılmış bir gider, kategori
+ * Eylül'de çıkarıldığında raporda isimsiz kalırdı.
+ *
+ * ### Okuma düşerse sekme ÇİZİLMEYE devam ediyor
+ *
+ * Ek tablo bağlam, veri değil. Düştüğünde rapor eski enum etiketleriyle
+ * çizilmeye devam ediyor; sekmeyi tamamen boş göstermek, yan bilgisi
+ * yüzünden asıl veriyi saklamak olurdu.
+ */
+async function ekTablolariOku(tanim) {
+  const ekler = {};
+  for (const tablo of tablolari(tanim)) {
+    if (tablo === tanim.tablo) continue;
+    const sonuc = await istemci.oku(tablo);
+    ekler[tablo] = sonuc.tur === "tamam" ? sonuc.satirlar : [];
+  }
+  return ekler;
 }
 
 /**
@@ -363,7 +399,7 @@ async function sekmeYukle(ad) {
  * Yalnızca sonuç kabı yenileniyor, süzgeç çubuğu değil: çubuk da yeniden
  * çizilseydi arama kutusu her tuşta odağı kaybederdi.
  */
-function tabloyuTazele(tanim, suzgec) {
+function tabloyuTazele(tanim, suzgec, ek = {}) {
   const suzulen = suz(acikSatirlar, {
     sorgu: suzgec.sorgu(),
     alanlar: tanim.ara ?? [],
@@ -386,7 +422,7 @@ function tabloyuTazele(tanim, suzgec) {
     suzgec.sonucKabi.appendChild(bos);
     return;
   }
-  suzgec.sonucKabi.appendChild(tanim.ciz(suzulen));
+  suzgec.sonucKabi.appendChild(tanim.ciz(suzulen, ek));
 }
 
 /** Arama kutusu, tarih aralığı ve sayaçtan oluşan çubuk. */
@@ -2176,7 +2212,7 @@ function randevulariCiz(satirlar) {
  * rozetle işaretleniyorlar. Uygulamadaki finans ekranı da aynısını yapıyor;
  * ikisi ayrışsaydı aynı defter iki yerde iki farklı ciro gösterirdi.
  */
-function finansiCiz(satirlar) {
+function finansiCiz(satirlar, ek = {}) {
   const kap = document.createElement("div");
   const ozet = defterOzeti(satirlar);
   const iptaller = iptalEdilenKimlikler(satirlar);
@@ -2203,7 +2239,10 @@ function finansiCiz(satirlar) {
   kap.appendChild(seyirTablosu(aylikSeyir(satirlar, Date.now(), 6)));
 
   kap.appendChild(bolumBasligi("Kategoriye göre"));
-  const kategoriler = kategoriKirilimi(satirlar);
+  // Gider kategorileri etiket için geçiyor: panelden girilen her gider eski
+  // enum'da `OTHER` yazıyor, liste olmasa hepsi tek "Diğer" satırında
+  // toplanırdı.
+  const kategoriler = kategoriKirilimi(satirlar, ek.expense_categories);
   kap.appendChild(kategoriler.length === 0 ? bosSatir() : tabloYap(
     ["Kategori", "Tahsilat", "Gider", "Bekleyen"],
     kategoriler.map((s) => [

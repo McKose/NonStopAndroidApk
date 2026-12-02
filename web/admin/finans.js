@@ -124,14 +124,42 @@ export function defterOzeti(kayitlar) {
  * 10.000 gelir ve 9.000 gider ile 1.000 gelir ve 0 gider aynı görünürdü.
  *
  * Sıralama toplam hacme göre: en çok para hareketi olan kalem üstte.
+ *
+ * ### İki taksonomi birlikte, çünkü geçmiş kayıtlar var
+ *
+ * `0012`den beri defter satırı salonun KENDİ düzenlediği gider kategorisine
+ * bağlanabiliyor (`category_id`). Eski 8 değerli `category` enum'ı
+ * kaldırılmadı: panel öncesi yazılmış satırların tek etiketi o ve kodun
+ * yazdığı kayıtlar (hakediş, market satışı, üyelik) hâlâ onu kullanıyor.
+ *
+ * Gruplama anahtarı bu yüzden `category_id ?? category`. İkisini tek sayıya
+ * indirmek ya da yalnızca birine bakmak bilgi kaybı olurdu: yalnızca enum'a
+ * bakılsaydı panelden girilen bütün giderler "Diğer"de toplanırdı (hepsi
+ * `OTHER` yazıyor), yalnızca `category_id`ye bakılsaydı geçmiş kayıtlar ve
+ * uygulamanın yazdıkları tek bir isimsiz kovaya düşerdi.
+ *
+ * `kategoriler` listesi ARŞİVLENMİŞ satırları da taşımalı: çıkarılmış bir
+ * kalemin adını okuyacak başka yer yok ve `0011`de silme tam bu yüzden
+ * yumuşak. Çıkarılmış kategori etikette işaretleniyor, çünkü salon sahibi
+ * raporda gördüğü bir başlığı giriş ekranında bulamadığında sebebini
+ * bilmeli.
  */
-export function kategoriKirilimi(kayitlar) {
+export function kategoriKirilimi(kayitlar, kategoriler = []) {
   const harita = new Map();
+  const giderKategorileri = new Map(
+    (kategoriler ?? []).filter((k) => k?.id).map((k) => [k.id, k]),
+  );
 
   for (const k of aktifDefterKayitlari(kayitlar ?? [])) {
-    const kod = k.category ?? "OTHER";
+    const kod = k.category_id ?? k.category ?? "OTHER";
     if (!harita.has(kod)) {
-      harita.set(kod, { kod, etiket: kategoriEtiketi(kod), tahsilat: 0, gider: 0, tahakkuk: 0 });
+      harita.set(kod, {
+        kod,
+        etiket: kirilimEtiketi(k, giderKategorileri),
+        tahsilat: 0,
+        gider: 0,
+        tahakkuk: 0,
+      });
     }
     const satir = harita.get(kod);
     if (k.type === "PAYMENT") satir.tahsilat += tutar(k);
@@ -225,4 +253,23 @@ export function aylikSeyir(kayitlar, simdiMs, ayAdedi = 6) {
 /** Kategori kodunun görünen adı; tanınmayan kod olduğu gibi gösteriliyor. */
 export function kategoriEtiketi(kod) {
   return FINANS_KATEGORI_ETIKETLERI[kod] ?? kod ?? "—";
+}
+
+/**
+ * Kırılım satırının görünen adı.
+ *
+ * `category_id` doluysa salonun kendi verdiği ad, değilse eski enum'ın
+ * Türkçesi. Kimlik listede bulunamazsa enum'a düşülüyor: yabancı anahtar
+ * bunun olmamasını garanti ediyor ama rapor, çağıran yer listeyi eksik
+ * geçirdiğinde kimliği ham gösterip okunmaz olmaktansa eski etikete
+ * dönüyor.
+ */
+function kirilimEtiketi(kayit, giderKategorileri) {
+  if (!kayit.category_id) return kategoriEtiketi(kayit.category);
+
+  const kategori = giderKategorileri.get(kayit.category_id);
+  if (!kategori) return kategoriEtiketi(kayit.category);
+
+  const ad = String(kategori.name ?? "").trim() || kategoriEtiketi(kayit.category);
+  return kategori.deleted_at_ms ? `${ad} (çıkarılmış)` : ad;
 }
