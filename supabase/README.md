@@ -519,54 +519,72 @@ Silmeler de iniyor: silinen satır fiziksel olarak durmuyor, `deleted_at_ms` ile
 işaretleniyor. Süzülseydi bir cihazda silinen üye diğerinde sonsuza kadar
 görünmeye devam ederdi.
 
+## Yapıldı: `anon` yetkileri daraltıldı ve KÖKÜ kapatıldı (`0013`, 02.12.2026)
+
+`0005`in niyeti şuydu: "`anon` YALNIZCA duyuruları okuyor." Canlıda ölçülen
+durum farklıydı — `anon` 18 tablonun 15'inde `insert, select, update,
+references, trigger` **ve `truncate`** yetkisine sahipti.
+
+**Asıl bulgu `TRUNCATE`.** Satır bazlı güvenlik `select/insert/update/delete`i
+süzüyor; `TRUNCATE`i süzmüyor. Yani "koruma RLS'te duruyor" cümlesi okuma ve
+yazma için doğruydu ama `TRUNCATE` için hiç doğru değildi. Bugün oraya giden
+bir yol yoktu (PostgREST'in `TRUNCATE` fiili yok; `public` şemasındaki dört
+fonksiyonun hiçbiri `anon`a açık değil — ikisi de ölçüldü), ama "bugün yol
+yok" bir güvenlik kuralı değil.
+
+**Kök sebep bulundu ve kapatıldı.** Bu hata beş kez yapılmıştı (`0004`,
+`0008`, `0009`, `0010`, `0011`) ve her seferinde "Supabase yeni tabloyu üç
+role de açıyor, `revoke` yazmayı unutmuşuz" diye not düşülmüştü. Sebep bir
+unutkanlık değil: `public` şemasında **varsayılan yetkiler** tanımlı
+(`pg_default_acl`), `postgres`in yarattığı her tabloyu `anon`,
+`authenticated` ve `service_role`a `arwdDxtm` ile açıyor. `0013` varsayılan
+yetkiden `anon`u çıkardı, yani altıncı kez yazılması gereken `revoke` satırı
+diye bir şey kalmadı. `authenticated` ve `service_role` varsayılanda kaldı:
+onları çıkarmak, bu kez `grant` yazmayı unutma hatasını üretirdi.
+
+`authenticated`tan da `truncate`, `references` ve `trigger` alındı.
+`TRUNCATE` orada `anon`dakinden daha tehlikeliydi: `authenticated` gerçek
+personelin jetonu.
+
+**Neden daha önce "testlerle doğrulanamaz" deniyordu — ve ne değişti.** Bu
+madde tam olarak şu gerekçeyle bekliyordu: testler boş bir PostgreSQL'de
+koşuyor, orada `anon` o yetkilere hiç sahip olmuyor, dolayısıyla `revoke`
+eklemek testleri hiç değiştirmiyor. Gerekçe doğruydu ve `00_auth_stub.sql`
+artık Supabase'in varsayılan yetkilerini de taklit ederek onu ortadan
+kaldırıyor: yerel veritabanı canlının yetki davranışını taşıyor.
+
+Etkisi hemen görüldü. Stub eklenince `30_member_access_test.sql`in
+"anonim `appointments` tablosunu sorgulayabiliyor" iddiası — yıllardır o
+tehlikeyi yakalamak için yazılmış olan iddia — ilk kez gerçekten çalıştı.
+Aynı koşuda ikinci bir şey de ortaya çıktı: sağlık beyanının
+değiştirilemediğini sınayan iddia yalnızca `insufficient_privilege` hatasını
+kabul ediyordu, yani "rolün yetkisi yok" diyordu. Bu yerelde doğru, canlıda
+yanlıştı — canlıda koruyan şey `UPDATE` kuralının hiç olmaması. Veri her iki
+durumda da güvendeydi ama test, gerçekte çalışan katmanı hiç sınamamıştı;
+iddia artık hata sınıfına değil **sonuca** bakıyor (satır değişmemiş olmalı).
+
+Yüzeyin tamamı `tests/95_anon_yetki_test.sql`te, katalog gezilerek: tablo
+adları elle sayılmıyor. İki ayna iddia var — "yetki varsa kural olmalı" ve
+"kural varsa yetki olmalı" — ve ikincisi ölü kuralları yakalıyor.
+
 ## Henüz yapılmadı
 
 Bütün yüzeylerin açık işleri için: [`../docs/kalan-isler.md`](../docs/kalan-isler.md).
 Aşağıdakiler yalnızca **sunucu** tarafını ilgilendirenler.
 
-> **Bu dört madde PLAN DIŞI** (salon sahibinin kararı, 08.11.2026: *"diğer
+> **Bu üç madde PLAN DIŞI** (salon sahibinin kararı, 08.11.2026: *"diğer
 > kalanlar acil değil şimdilik bunları iş planından çıkart"*). Liste bir kuyruk
 > değil; biri yeniden ele alınacaksa bu yeni bir karar. Gerekçeler silinmedi,
 > çünkü yeniden açılırsa işin yarısı onlar.
 >
-> Birincisinin bedeli ötekilerden farklı: `anon`un yetki katmanı kural
-> katmanından geniş durdukça, ileride yazılacak geniş bir kural yazmayı
-> sessizce açabilir. Bugün veri sızmıyor (kurallar `{authenticated}` kapsamlı,
-> `anon` 0 satır alıyor).
+> Dördüncü madde (**`anon` yetkileri**) 02.12.2026'da YAPILDI ve listeden
+> çıktı; aşağıda "Yapıldı" başlığı altında duruyor.
 >
 > Panelden açılacak **sızmış şifre koruması** bu listede DEĞİL — planda
 > duruyor (ücretli plana bağlı). **En az şifre uzunluğu** da bu listede değil:
 > olduğu gibi bırakılmasına karar verildi (09.11.2026). İkisi de aşağıdaki
 > "Panelden açılabilecek ayarlar" bölümünde.
 
-- **`anon` rolünün tablo yetkileri hâlâ belgelenen niyetten geniş.** `0005`
-  şöyle diyor: "`anon` YALNIZCA duyuruları okuyor. Başka hiçbir tabloya,
-  hiçbir yetki." Canlıda ölçülen durum farklı — `anon` **15 tablonun
-  hepsinde** `select`, `insert` ve `update` yetkisine sahip. (`delete` kapalı;
-  onu `0008` kapattı.)
-
-  Sebep `0008`in ve `0009`un sebebiyle aynı: Supabase her yeni tabloyu
-  `anon`, `authenticated` ve `service_role`a bütün ayrıcalıklarla açıyor, ve
-  bir migrasyonda yazılan `grant` listesi "geri kalanı kapalı" anlamına
-  GELMİYOR.
-
-  **Veri sızmıyor:** erişim kurallarının neredeyse tamamı `{authenticated}`
-  kapsamlı, yani `anon` için uygulanabilir kural yok ve okuma 0 satır
-  dönüyor; yazma da kural olmadığı için reddediliyor. Yani koruma RLS'te
-  duruyor, yetki katmanında değil — tek katman.
-
-  **Neden hemen yapılmadı:** bu değişiklik 14 tablonun yetki yüzeyini
-  değiştiriyor ve **bu depodaki testlerle doğrulanamıyor**. Testler boş bir
-  PostgreSQL'de koşuyor ve orada `anon` o yetkilere hiç sahip değil (çünkü
-  `0005` yalnızca `announcements` veriyor). Yani revoke'ları eklemek testleri
-  hiç değiştirmez: yeşil kalırlar ve canlıda bir şeyin kırılıp kırılmadığı
-  hakkında HİÇBİR ŞEY söylemezler. `60_silme_yetkisi_test.sql`in başında
-  yazılı asimetrinin aynısı.
-
-  Doğru sıra: önce `anon` kapsamlı kuralların hangi tabloları gerçekten
-  gerektirdiğini çıkar (üye kayıt akışı kapatıldığı için liste kısalmış
-  olabilir), sonra katalog temelli revoke + açık grant, sonra canlıda
-  rol taklidiyle her akışı tek tek ölç.
 - **Personel kaydını tamamen silme yolu yok.** Erişimi kaldırmak var (aşağıya
   bakın) ama `staff` satırının kendisi duruyor ve durması gerekiyor: geçmiş
   satışlar, randevular ve hakedişler ona bağlı. Gerçekten silinmesi gereken

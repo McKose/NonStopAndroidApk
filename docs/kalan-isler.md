@@ -177,21 +177,23 @@ Listedeki **video iki satırda görünüyor ve bu bir kopya değil**: aynı işi
 yarısı. Dosyayı salon veriyor (üçüncü satır), siteye bağlamak kod işi
 (dördüncü satırın içindeki "video"). Dosya gelmeden kod yarısının yapılacak
 bir şeyi yok.
-| Sunucunun dört maddesi (`anon` yetkileri, personel silme, iOS oturumu, `MigrationTestHelper`) | `supabase/README.md` → "Henüz yapılmadı" |
+| Sunucunun üç maddesi (personel silme, iOS oturumu, `MigrationTestHelper`) | `supabase/README.md` → "Henüz yapılmadı" |
 
-**İkisinin bedeli ötekilerden farklı ve bu not o yüzden burada** — karar
-salon sahibinin, ama "acil değil" ikisi için "bedelsiz" demiyor:
+**Bu notun sebebi:** karar salon sahibinin, ama "acil değil" her madde için
+"bedelsiz" demiyordu. İkisi işaretlenmişti; ikincisi bu arada yapıldı.
 
 - **KVKK.** Canlıda ölçüldü (04.11.2026): **girilmiş 1 sağlık beyanı** var ve
   aydınlatma metni yok. Beyan formunda açık rıza kutusu var ama açık rıza
   aydınlatmanın yerini tutmuyor. Yani bu, ileride doğabilecek bir risk değil,
   bir kez olmuş bir veri toplama.
-- **`anon` rolünün tablo yetkileri.** Belgelenen niyetten geniş: `0005`
-  "yalnızca duyurular" diyor, canlıda `anon` 15 tablonun hepsinde
-  `select`/`insert`/`update` yetkisine sahip. **Veri sızmıyor** — kurallar
-  `{authenticated}` kapsamlı ve `anon` 0 satır alıyor — ama yetki katmanı
-  kural katmanından geniş durdukça, ileride yazılacak geniş bir kural bunu
-  sessizce açabilir.
+- **`anon` rolünün tablo yetkileri — 02.12.2026'da YAPILDI, bu listeden
+  çıktı.** Ölçüm belgede yazandan bir adım öteye gitti: `anon`un `TRUNCATE`
+  yetkisi de vardı ve `TRUNCATE` satır bazlı güvenliğe **tabi değil**, yani
+  "koruma RLS'te duruyor" cümlesi onun için hiç geçerli değildi. `0013` hem
+  mevcut tabloları daralttı hem de kökü kapattı (varsayılan yetkilerden
+  `anon` çıkarıldı), böylece aynı hatanın altıncı kez yapılması yapısal
+  olarak imkânsız. Ayrıntı: `supabase/README.md` → "Yapıldı: `anon`
+  yetkileri".
 
 Ötekiler (MX, video, künye, arama motoru, içerik, ölçüm, görsel ağırlığı,
 personel silme, iOS, `MigrationTestHelper`) gerçekten bedelsiz bekliyor.
