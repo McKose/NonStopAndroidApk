@@ -19,7 +19,13 @@ Son gözden geçirme: 1 Aralık 2026, `master` (`e1a2ef7`).
 
 ---
 
-## Sürmekte: gider kategorileri (ana kategori + alt kalem)
+## Tamamlandı: gider kategorileri (ana kategori + alt kalem)
+
+Dört adımın dördü de bitti. Bölüm **dizinde kalıyor** çünkü burası projenin
+tek dizini ve biten bir işin kaydı, yapılmamış bir işin kaydı kadar değerli:
+bu belgenin başında yazılı olan hata (kapanan maddelerin "yapılacak"
+görünmeye devam etmesi) tam da bunun tersiydi. Bir sonraki okuyan, gider
+akışının bugün nereden nereye gittiğini buradan görüyor.
 
 Salon sahibinin isteği (09.11.2026): sabit gider listesi **eklenebilir
 çıkarılabilir** olmalı — "ileride pazarlama alanında ya da dış hizmet alanında
@@ -39,7 +45,7 @@ kategorisi (Üyelik, Market, Hakediş): silinemiyor çünkü kodun yazdığı ka
 oraya gidiyor, adları değiştirilebiliyor. Gerekçeler `supabase/README.md` →
 "Gider kategorileri".
 
-**Giriş PANELDEN olacak** (salon sahibinin kararı, 01.12.2026). Soru "ayda bir
+**Giriş de PANELDEN** (salon sahibinin kararı, 01.12.2026). Soru "ayda bir
 girilen 25 sabit gideri kim nereden yazacak" diye sorulmuştu; telefondan
 yazılacak olsaydı iş tabloların senkronizasyona girmesi olurdu. Panelden
 yazılması `kararlar.md` → "Panelin finans bölümü rapor, kayıt dökümü değil"
