@@ -189,7 +189,7 @@ class MigrationsTest {
         // Zincirin sonu veritabanının bugünkü sürümüne varmalı. Varmazsa,
         // sürümü artırıp geçişi yazmayı unutmuşuz demektir.
         assertEquals(
-            6, zincir.last().endVersion,
+            veritabaniSurumu(), zincir.last().endVersion,
             "Son geçiş, @Database(version = ...) değerine varmalı",
         )
     }
@@ -348,6 +348,48 @@ class MigrationsTest {
             "Şema dosyası beklenen sürümü taşımıyor: ${dosya.path}",
         )
         return Sema(db.getValue("entities").jsonArray.map { it.jsonObject })
+    }
+
+    /**
+     * `@Database(version = ...)` değeri — KAYNAKTAN okunuyor, teste sabit
+     * yazılmıyor.
+     *
+     * Bu testin kendisi, sabit yazmanın neden yanlış olduğunu kanıtladı.
+     * Beklenen değer `6` diye yazılıydı; sürüm 7'ye çıkıp geçiş de yazıldığı
+     * hâlde test düştü ve "sürümü artırıp geçişi yazmayı unutmuşuz demektir"
+     * dedi — yani söylediği şey yanlıştı. Sabit sayı, ölçülecek şeyin ikinci
+     * bir kopyasıydı: iddia "zincir veritabanının sürümüne varıyor mu"
+     * olmaktan çıkıp "zincir 6'ya varıyor mu" olmuştu ve her sürüm artışında
+     * iki yerde bakım istiyordu.
+     *
+     * Kaynağı okumak bu depoda yerleşik desen (`RowPayloadColumnsTest`
+     * migrasyon SQL'ini okuyor) ve CI'daki "Şema anlık görüntüsü depoda mı"
+     * adımı da tam bu satırı ayrıştırıyor.
+     */
+    private fun veritabaniSurumu(): Int {
+        var dir: File? = File(".").absoluteFile
+        while (dir != null) {
+            val kaynak = File(
+                dir,
+                "shared/src/commonMain/kotlin/com/gymapp/data/local/db/GymDatabase.kt",
+            )
+            if (kaynak.isFile) {
+                // Satır başına sabitli: KDoc içinde geçen `version` sözcüğünü
+                // yakalamasın. Birden fazla eşleşme varsa sessizce ilkini
+                // seçmek yerine düşüyor — hangisinin doğru olduğunu bilemez.
+                val eslesmeler = Regex("""^\s*version\s*=\s*(\d+)""", RegexOption.MULTILINE)
+                    .findAll(kaynak.readText()).toList()
+                if (eslesmeler.size != 1) {
+                    fail(
+                        "GymDatabase.kt içinde ${eslesmeler.size} adet `version = N` satırı " +
+                            "var; tam bir tane olmalı: ${kaynak.path}",
+                    )
+                }
+                return eslesmeler.single().groupValues[1].toInt()
+            }
+            dir = dir.parentFile
+        }
+        fail("GymDatabase.kt bulunamadı (arama başlangıcı: ${File(".").absolutePath})")
     }
 
     private fun semaDosyasi(surum: Int): File {
