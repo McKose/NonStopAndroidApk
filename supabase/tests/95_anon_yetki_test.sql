@@ -230,3 +230,42 @@ begin
     raise notice 'Varsayılan yetkilerde `anon` yok — yeni tablolar kapalı doğuyor.';
 end
 $$;
+
+-- ─── 6. Kökte `delete` de olmamalı (`0014`) ───────────────────────────────
+-- `0013` kökü yalnızca `anon` için kapattı; ölçüm sonradan gösterdi ki
+-- varsayılan `authenticated`a hâlâ `delete` veriyordu (`arwdm` içindeki `d`).
+-- Yani `0008`in işi her yeni tabloda yeniden yazılmak zorundaydı — tam da
+-- `0013`ün bitirmeye çalıştığı döngü.
+--
+-- Bölüm 5'teki uyarının aynısı geçerli: bu iddia YEREL veritabanında anlamlı,
+-- çünkü `00_auth_stub.sql` varsayılanı kuruyor ve migrasyonlar onu
+-- daraltıyor. Canlıdaki karşılığı uygulamadan sonra elle ölçüldü.
+do $$
+declare
+    acl text;
+begin
+    select d.defaclacl::text
+      into acl
+      from pg_default_acl d
+      join pg_namespace n on n.oid = d.defaclnamespace
+     where n.nspname = 'public'
+       and d.defaclobjtype = 'r'
+       and pg_get_userbyid(d.defaclrole) = 'postgres';
+
+    if acl is null then
+        raise notice 'Varsayılan yetki girdisi yok — sınanacak bir şey yok.';
+        return;
+    end if;
+
+    -- ACL harfleri: a=insert r=select w=update d=DELETE D=truncate
+    -- x=references t=trigger. Aranan şey istemci rollerinin `d`si.
+    if acl ~ 'anon=[^/]*d' or acl ~ 'authenticated=[^/]*d' then
+        raise exception
+            'Varsayılan yetkilerde istemci rolüne `delete` veriliyor (%). '
+            'Yeni her tabloda `0008`in iptali elle yazılmak zorunda kalır.',
+            acl;
+    end if;
+
+    raise notice 'Varsayılan yetkilerde istemci rolüne `delete` yok — doğru.';
+end
+$$;
