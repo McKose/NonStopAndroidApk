@@ -1,0 +1,388 @@
+name: Dağıtım sürümü üret
+
+# Uzaktan güncelleme için SÜRÜMLÜ bir `dagitim` APK'sı üretir ve onu tarif eden
+# `apk-bilgi.json` ile birlikte yapıt olarak bırakır. Yayınlama adımı burada
+# DEĞİL: ikisini panelden salon sahibi yüklüyor (ADMIN).
+#
+# Sözleşmenin tamamı: `docs/uzaktan-guncelleme.md`.
+#
+# ---------------------------------------------------------------------------
+# Neden `android.yml`e eklenmedi
+# ---------------------------------------------------------------------------
+# O iş akışı her `master` itişinde ve her PR'da koşuyor. Oraya eklenen bir
+# yayın adımı, yarım kalmış bir işin herkesin telefonuna gitmesi demek olurdu.
+# Uzaktan güncellemede "yanlışlıkla yayınlamak" geri alınması en pahalı hata:
+# yayınlanan APK bozuksa herkes onu kurar ve düzeltme de ancak uzaktan
+# güncellemeyle gidebilir.
+#
+# Bu yüzden tetikleyici YALNIZCA elle. Sürüm numarası da elle veriliyor —
+# etiketten türetilmiyor (`yayin.yml`in tersine), çünkü dağıtım sürümleri
+# mağaza sürümleriyle aynı numara alanını paylaşmıyor.
+
+on:
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: 'Sürüm (X.Y.Z) — telefonlardaki sürümden BÜYÜK olmalı'
+        required: true
+        default: '1.0.0'
+
+concurrency:
+  group: dagitim-yayin
+  cancel-in-progress: false
+
+# Yazma yetkisi YOK ve gerekmiyor: bu iş akışı depoya hiçbir şey yazmıyor,
+# etiket atmıyor, sürüm oluşturmuyor. Çıktısı tek bir yapıt.
+permissions:
+  contents: read
+
+env:
+  # Telefonlardaki uygulamanın imzası. Android, bir APK'nın üzerine yalnızca
+  # AYNI anahtarla imzalanmış bir APK'nın kurulmasına izin veriyor; farklı
+  # anahtar `INSTALL_FAILED_UPDATE_INCOMPATIBLE` demek ve tek çıkış yolu
+  # kaldırıp yeniden kurmak — o da uygulama verisini siliyor.
+  #
+  # Değer SABİT YAZILI, `app/debug.keystore`ten türetilmiyor. Fark önemli:
+  # türetilse "depodaki anahtarla imzaladık mı" sorusunu yanıtlardı, oysa
+  # yanıtlanması gereken soru "telefonlardaki anahtarla imzaladık mı".
+  # Anahtar dosyası bir gün değişirse bu iş akışı DÜŞMELİ, sessizce yeni
+  # anahtarı kabul etmemeli.
+  #
+  # Doğrulama iki yönlü yapılıyor (aşağıda): hem depodaki anahtar hem üretilen
+  # APK bu parmak izine karşı sınanıyor.
+  BEKLENEN_IMZA: b634bbca34c1e8b354bebadb3b91598591162e4787ab5b489fbb87618b8049fb
+
+jobs:
+  dagitim:
+    name: Sürümlü dağıtım APK'sı
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Sürüm numarası ve ondan türeyen `versionCode` BURADA hesaplanıyor ve
+      # sonradan APK'nın içinden doğrulanıyor. Hesabın kendisi
+      # `app/build.gradle.kts` içindeki `surumKoduHesapla` ile aynı formül:
+      # X*10000 + Y*100 + Z.
+      - name: Sürümü belirle ve sınırları kontrol et
+        id: surum
+        env:
+          SURUM: ${{ inputs.surum }}
+        run: |
+          if ! printf '%s' "$SURUM" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Sürüm 'X.Y.Z' biçiminde olmalı, alınan: '$SURUM'"
+            exit 1
+          fi
+
+          buyuk=${SURUM%%.*}
+          kalan=${SURUM#*.}
+          kucuk=${kalan%%.*}
+          yama=${kalan#*.}
+
+          # Gradle de reddediyor ama hata orada yığın izinin içinde çıkıyor.
+          if [ "$kucuk" -ge 100 ] || [ "$yama" -ge 100 ]; then
+            echo "::error::Ara numaralar 100'ün altında olmalı (versionCode sıralaması bozulur)."
+            exit 1
+          fi
+
+          kod=$(( buyuk * 10000 + kucuk * 100 + yama ))
+
+          # ─── Neden en az 2 ────────────────────────────────────────────────
+          # Etiketsiz derlemelerin sürümü `0.0.0-gelistirme` ve `versionCode`u
+          # 1 (`app/build.gradle.kts`). Bugün telefonlarda kurulu APK'lar
+          # bunlar. `0.0.1` de versionCode 1 üretiyor, yani kurulu sürümle
+          # EŞİT — Android güncellemeyi kurmaz, uygulama da "yeni sürüm var"
+          # demez. Hiçbir şey hata vermez, sadece hiçbir şey olmaz.
+          if [ "$kod" -lt 2 ]; then
+            echo "::error::'$SURUM' versionCode $kod üretiyor; telefonlardaki sürüm 1."
+            echo "En az '0.0.2' gerekiyor. Pratikte '1.0.0' ile başlamak en temizi."
+            exit 1
+          fi
+
+          echo "surum=$SURUM"   >> "$GITHUB_OUTPUT"
+          echo "kod=$kod"       >> "$GITHUB_OUTPUT"
+          echo "dosya=nonstop-$SURUM.apk" >> "$GITHUB_OUTPUT"
+          echo "Sürüm: $SURUM (versionCode $kod)"
+
+      # Depodaki anahtar GERÇEKTEN telefonlardaki anahtar mı.
+      #
+      # Derlemeden ÖNCE: anahtar değişmişse 40 dakikalık bir derlemenin sonunda
+      # öğrenmenin bir faydası yok. `keytool`un bastığı SHA-256, sertifikanın
+      # DER kodlamasının özeti — `apksigner`ın bastığıyla aynı değer.
+      - name: Depodaki imza anahtarını doğrula
+        run: |
+          ham=$(keytool -list -v -keystore app/debug.keystore \
+                  -storepass android -alias androiddebugkey 2>/dev/null \
+                | grep -i 'SHA256:' | head -1 | awk -F': ' '{ print $2 }')
+          if [ -z "$ham" ]; then
+            echo "::error::app/debug.keystore okunamadı ya da takma ad bulunamadı."
+            exit 1
+          fi
+
+          # `B6:34:...` → `b634...`
+          parmak=$(printf '%s' "$ham" | tr -d ':' | tr 'A-Z' 'a-z' | tr -d '[:space:]')
+
+          if [ "$parmak" != "$BEKLENEN_IMZA" ]; then
+            echo "::error::app/debug.keystore BEKLENEN ANAHTAR DEĞİL."
+            echo "  beklenen: $BEKLENEN_IMZA"
+            echo "  bulunan : $parmak"
+            echo ""
+            echo "Bu anahtarla imzalanan APK telefonlardaki uygulamanın üzerine"
+            echo "KURULAMAZ (INSTALL_FAILED_UPDATE_INCOMPATIBLE) ve tek çıkış"
+            echo "yolu kaldırıp yeniden kurmak — o da uygulama verisini siler."
+            echo "Ayrıntı: docs/uzaktan-guncelleme.md → 'İmza: değişmez kısıt'."
+            exit 1
+          fi
+          echo "Depodaki anahtar doğru: $parmak"
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK kur
+        uses: android-actions/setup-android@v3
+        # Gerekçe `android.yml` ve `yayin.yml` içinde aynı adımda yazılı:
+        # eylemin varsayılan paket listesindeki `tools` artık SDK deposunda yok
+        # ve `sdkmanager` hata verip işi düşürüyor.
+        with:
+          packages: platform-tools
+
+      - name: Gradle kur (cache dahil)
+        uses: gradle/actions/setup-gradle@v4
+
+      # Sunucu ayarları olmadan üretilen APK kurulur ama giriş ekranında
+      # "sunucu ayarları eksik" der. `android.yml`de bu UYARI (amaç derlemenin
+      # geçtiğini görmek); burada iş DÜŞÜYOR.
+      #
+      # Fark şu: bu APK herkesin telefonuna gidiyor. Ayarsız bir sürüm
+      # yayınlanırsa bütün personel güncellemeyi kurar ve hiçbiri giriş
+      # yapamaz — düzeltmesi de ancak ikinci bir uzaktan güncelleme.
+      - name: Sunucu ayarlarını yaz
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::SUPABASE_URL / SUPABASE_ANON_KEY eksik."
+            echo "Bunlar olmadan üretilen APK kurulur ama hiç kimse giriş yapamaz."
+            echo "Settings -> Secrets and variables -> Actions"
+            exit 1
+          fi
+
+          if ! tools/supabase_url_kontrol.sh "$SUPABASE_URL"; then
+            echo "::error::SUPABASE_URL biçimi geçersiz — ayrıntı yukarıda."
+            exit 1
+          fi
+
+          printf 'supabase.url=%s\nsupabase.anonKey=%s\n' \
+            "$SUPABASE_URL" "$SUPABASE_ANON_KEY" >> local.properties
+          echo "Sunucu ayarları yazıldı ve adres biçimi doğrulandı."
+
+      # Testler. `android.yml` bunları `master`ta zaten koşuyor ama bu iş akışı
+      # herhangi bir daldan elle tetiklenebiliyor ve çıktısı doğrudan
+      # telefonlara gidiyor. "Elle tetiklemek testleri atlamanın yolu"
+      # olmamalı — `yayin.yml`deki aynı gerekçe.
+      - name: Testler
+        run: |
+          ./gradlew --no-daemon :shared:testDebugUnitTest
+          ./gradlew --no-daemon :shared:jvmTest
+          ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Dağıtım APK'sı derle
+        run: |
+          # `pipefail` şart: `tee` başarılı döner ve Gradle'ın hata kodu
+          # yutulurdu.
+          set -o pipefail
+          ./gradlew --no-daemon :app:assembleDagitim \
+            -PsurumAdi=${{ steps.surum.outputs.surum }} 2>&1 \
+            | tee -a "$RUNNER_TEMP/gradle.log"
+
+      # ─────────────────────────────────────────────────────────────────────
+      # APK'nın İÇİNDEN doğrulama
+      # ─────────────────────────────────────────────────────────────────────
+      # Dördü de dosyaya bakarak anlaşılmıyor ve dördü de sessizce bozulabilir.
+      # `android.yml` ilk ikisini zaten sınıyor; buraya kopyalanmasının sebebi
+      # bu iş akışının o iş akışından bağımsız koşması ve çıktısının doğrudan
+      # dağıtılması.
+      - name: APK'yı doğrula (imza, debuggable, sürüm)
+        id: dogrula
+        run: |
+          set -o pipefail
+
+          apk=$(ls app/build/outputs/apk/dagitim/*.apk 2>/dev/null | head -1)
+          if [ -z "$apk" ]; then
+            echo "::error::Dağıtım APK'sı üretilmedi."
+            ls -R app/build/outputs/apk || true
+            exit 1
+          fi
+          echo "APK: $apk"
+
+          case "$apk" in
+            *unsigned*)
+              echo "::error::APK İMZASIZ ($apk) — telefona kurulamaz."
+              exit 1
+              ;;
+          esac
+
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk" ]; then
+            echo "::error::ANDROID_HOME tanımsız; APK içi doğrulanamıyor."
+            exit 1
+          fi
+
+          # Araçlar Gradle derlemesi sırasında kuruluyor, o yüzden bu adım
+          # derlemeden SONRA.
+          aapt=$(find "$sdk/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
+          apksigner=$(find "$sdk/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          if [ -z "$aapt" ] || [ -z "$apksigner" ]; then
+            echo "::error::aapt2 ya da apksigner bulunamadı ($sdk/build-tools)."
+            echo "Doğrulama ATLANMIYOR, iş düşüyor: sessizce doğrulamayan bir"
+            echo "koruma, hiç olmamasından kötü."
+            exit 1
+          fi
+
+          # ── 1. İmza kriptografik olarak geçerli mi ──
+          "$apksigner" verify --verbose "$apk"
+
+          # ── 2. İmza TELEFONLARDAKİ anahtar mı ──
+          # Bu iş akışının varoluş sebebi. Olmasa hata şöyle görünürdü: iş
+          # yeşil geçer, APK yayınlanır, telefonlar güncellemeyi görür,
+          # indirir — ve kurulum son anda düşer. Herkeste.
+          parmak=$("$apksigner" verify --print-certs "$apk" \
+            | grep -i 'certificate SHA-256 digest' | head -1 \
+            | awk -F': ' '{ print $2 }' | tr -d '[:space:]' | tr 'A-Z' 'a-z')
+
+          if [ -z "$parmak" ]; then
+            echo "::error::APK'nın imza parmak izi okunamadı."
+            exit 1
+          fi
+          if [ "$parmak" != "$BEKLENEN_IMZA" ]; then
+            echo "::error::APK YANLIŞ ANAHTARLA imzalanmış."
+            echo "  beklenen: $BEKLENEN_IMZA"
+            echo "  bulunan : $parmak"
+            echo "Bu APK telefonlardaki uygulamanın üzerine kurulamaz."
+            exit 1
+          fi
+          echo "İmza telefonlardaki anahtarla aynı: $parmak"
+
+          # ── 3. Hata ayıklamaya kapalı mı ──
+          # `application-debuggable` satırı YALNIZCA bayrak açıkken basılıyor.
+          badging=$("$aapt" dump badging "$apk")
+          if printf '%s' "$badging" | grep -q "application-debuggable"; then
+            echo "::error::APK hata ayıklamaya AÇIK (debuggable) — dağıtılamaz."
+            echo "Sebep büyük olasılıkla app/build.gradle.kts içindeki"
+            echo "\`dagitim\` yapı tipinde \`isDebuggable = false\` satırının"
+            echo "kaybolması ya da \`initWith\` kaynağının değişmesi."
+            exit 1
+          fi
+          echo "debuggable bayrağı YOK — doğrulandı."
+
+          # ── 4. İçindeki sürüm verilen sürüm mü ──
+          # `-PsurumAdi` bir yazım hatasıyla düşerse Gradle sessizce
+          # `0.0.0-gelistirme` kullanır: versionCode 1 çıkar, hiçbir telefon
+          # güncellemeyi görmez ve sebebi hiçbir yerde yazmaz.
+          #
+          # `dagitim` yapı tipi `versionNameSuffix = "-dagitim"` ekliyor, yani
+          # beklenen ad `X.Y.Z-dagitim`.
+          beklenen_ad="${{ steps.surum.outputs.surum }}-dagitim"
+          beklenen_kod="${{ steps.surum.outputs.kod }}"
+
+          gercek_ad=$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          gercek_kod=$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -1)
+
+          if [ "$gercek_ad" != "$beklenen_ad" ]; then
+            echo "::error::APK içindeki versionName '$gercek_ad', beklenen '$beklenen_ad'."
+            exit 1
+          fi
+          if [ "$gercek_kod" != "$beklenen_kod" ]; then
+            echo "::error::APK içindeki versionCode '$gercek_kod', beklenen '$beklenen_kod'."
+            exit 1
+          fi
+          echo "APK sürümü doğru: $gercek_ad (versionCode $gercek_kod)"
+
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      # APK'yı sürüm taşıyan ada kopyala ve onu tarif eden bilgi dosyasını üret.
+      #
+      # ─── Neden `surum.json` değil `apk-bilgi.json` ───────────────────────
+      # Telefonun okuduğu manifest `surum.json` ve içinde politika alanları da
+      # var: `enAzSurumKodu` (eski istemcileri kullanım dışı bırakmak) ve
+      # `notlar`. Onlara CI karar veremez — ikisi de "bu sürümü herkese zorunlu
+      # kılalım mı" sorusunun yanıtı ve o soru salon sahibine ait.
+      #
+      # Bu yüzden iş bölümü şöyle: burada APK hakkında KANITLANABİLİR olan ne
+      # varsa yazılıyor (sürüm APK'nın içinden okundu, özet baytlardan
+      # hesaplandı, imza doğrulandı); politika alanlarını panel ekliyor.
+      - name: APK'yı adlandır ve bilgi dosyasını üret
+        id: bilgi
+        run: |
+          hedef="${{ steps.surum.outputs.dosya }}"
+          cp "${{ steps.dogrula.outputs.apk }}" "$hedef"
+
+          ozet=$(sha256sum "$hedef" | awk '{ print $1 }')
+          boyut=$(stat -c %s "$hedef")
+
+          # `jq -n`: elle JSON kurmak kaçış hatalarına açık ve bu dosyayı panel
+          # makine olarak okuyor. Alan adları `docs/uzaktan-guncelleme.md`
+          # içindeki sözleşmeyle aynı.
+          jq -n \
+            --argjson bicim 1 \
+            --argjson surumKodu "${{ steps.surum.outputs.kod }}" \
+            --arg surumAdi "${{ steps.surum.outputs.surum }}" \
+            --arg apkDosyaAdi "$hedef" \
+            --arg apkSha256 "$ozet" \
+            --argjson apkBoyut "$boyut" \
+            --arg imzaSha256 "$BEKLENEN_IMZA" \
+            --arg derlemeCommit "$GITHUB_SHA" \
+            '{bicim: $bicim, surumKodu: $surumKodu, surumAdi: $surumAdi,
+              apkDosyaAdi: $apkDosyaAdi, apkSha256: $apkSha256,
+              apkBoyut: $apkBoyut, imzaSha256: $imzaSha256,
+              derlemeCommit: $derlemeCommit}' > apk-bilgi.json
+
+          cat apk-bilgi.json
+          echo "ozet=$ozet"   >> "$GITHUB_OUTPUT"
+          echo "boyut=$boyut" >> "$GITHUB_OUTPUT"
+          echo "hedef=$hedef" >> "$GITHUB_OUTPUT"
+
+      # İkisi TEK yapıtta. Ayrı yapıt olsalardı biri indirilip diğeri
+      # unutulabilirdi; panel ikisini birlikte istiyor ve SHA-256'yı
+      # karşılaştırarak birbirine ait olduklarını doğruluyor.
+      - name: Yapıtı yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nonstop-dagitim-${{ steps.surum.outputs.surum }}
+          path: |
+            ${{ steps.bilgi.outputs.hedef }}
+            apk-bilgi.json
+          retention-days: 90
+          # Dosya yoksa iş DÜŞSÜN: bu yapıt işin tek çıktısı ve `warn` ile
+          # yeşil görünen boş bir yapıt, indirmeye gidene kadar fark edilmez.
+          if-no-files-found: error
+
+      - name: Özet
+        if: always()
+        run: |
+          {
+            echo "## Dağıtım sürümü: ${{ steps.surum.outputs.surum }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Dosya | \`${{ steps.bilgi.outputs.hedef }}\` |"
+            echo "| versionCode | \`${{ steps.surum.outputs.kod }}\` |"
+            echo "| Boyut | \`${{ steps.bilgi.outputs.boyut }}\` bayt |"
+            echo "| SHA-256 | \`${{ steps.bilgi.outputs.ozet }}\` |"
+            echo "| İmza | \`${{ env.BEKLENEN_IMZA }}\` |"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo ""
+            echo "### Yayınlamak için"
+            echo ""
+            echo "1. Aşağıdaki **nonstop-dagitim-${{ steps.surum.outputs.surum }}**"
+            echo "   yapıtını indirip zip'i açın."
+            echo "2. Panel → **Güncelleme** sekmesi (yönetici) → iki dosyayı seçin."
+            echo ""
+            echo "> Bu adım APK'yı **yayınlamadı**. Telefonlar, panelden"
+            echo "> yüklenene kadar bu sürümü görmüyor."
+          } >> "$GITHUB_STEP_SUMMARY"
