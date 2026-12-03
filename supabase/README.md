@@ -521,6 +521,15 @@ görünmeye devam ederdi.
 
 ## Yapıldı: `anon` yetkileri daraltıldı ve KÖKÜ kapatıldı (`0013`, 02.12.2026)
 
+> **İkisi de canlıya uygulandı ve ölçüldü (02.12.2026).** Sonuç: `anon` 18
+> tablonun yalnızca birinde ve yalnızca okuma yetkisine sahip
+> (`announcements:select`); hiçbir istemci rolünde `delete` ya da `truncate`
+> yok; örnek bir tabloda `authenticated` tam olarak `insert, select, update`
+> taşıyor. Varsayılan yetkiler artık
+> `{postgres=arwdDxtm, authenticated=arwm, service_role=arwdDxtm}` — yani
+> `anon` girdisi hiç yok ve `authenticated`ta ne `d` (delete) ne `D`
+> (truncate) kaldı. Yeni bir tablo bu hâliyle doğuyor.
+
 `0005`in niyeti şuydu: "`anon` YALNIZCA duyuruları okuyor." Canlıda ölçülen
 durum farklıydı — `anon` 18 tablonun 15'inde `insert, select, update,
 references, trigger` **ve `truncate`** yetkisine sahipti.
