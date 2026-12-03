@@ -30,7 +30,7 @@ güvenlik bedeli orada yazılı.
 |---|---|
 | `uygulama-surumu` kovası ve kuralları (`0015`) | ✅ canlıda |
 | Sürümlü `dagitim` APK'sı üreten iş akışı | ✅ |
-| Panelin yayınlama sekmesi (ADMIN) | ⏳ |
+| Panelin yayınlama sekmesi (ADMIN) | ✅ |
 | Uygulamanın sürüm kontrolü (`:shared`) | ⏳ |
 | İndirme + kurulum ve zorunlu sürüm kapısı (`:app`) | ⏳ |
 | İmza döndürmesi (gerçek yayın anahtarına geçiş) | ❌ bu işten sonra |

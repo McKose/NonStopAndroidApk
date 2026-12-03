@@ -86,6 +86,20 @@ export const SEKME_ROLLERI = {
   // Panel daha geniş bir kapı açsaydı müdür formu doldurur, "Davet et" der ve
   // sunucudan 403 alırdı — yapabileceği bir şey olmadan.
   "personel-erisim": ["ADMIN"],
+
+  // YALNIZCA ADMIN — `personel-erisim` ile aynı seviye, aynı sebeple:
+  // yapılan iş salon işletmesine değil, yazılımı dağıtmaya ait.
+  //
+  // Sunucudaki kural da tam olarak ADMIN istiyor (`0015` →
+  // `uygulama_surumu_yazma`) ve `roller.test.js` ikisini karşılaştırıyor.
+  // Panel MANAGER'a açsaydı müdür iki dosyayı seçer, "Yayınla" der ve
+  // sunucudan 403 alırdı — yapabileceği bir şey olmadan.
+  //
+  // Daraltmanın asıl gerekçesi bedelin büyüklüğü: yanlış bir APK bütün
+  // personelin telefonundaki uygulamayı — müdürün kendi telefonu dahil —
+  // çalışmaz hâle getirebilir ve geri almanın tek yolu doğru APK'yı
+  // yayınlayıp herkesin tekrar güncellemesini beklemek.
+  guncelleme: ["ADMIN"],
 };
 
 /**
@@ -115,6 +129,11 @@ export const PANEL_OZEL_GEREKCE = {
     "kaynağı web: formu dolduran kişinin hesabı bile yok. Uygulamaya " +
     "eklenebilir ama ayrı bir karar; bugün talebi gören ve arayan kişi " +
     "panelin başında duruyor.",
+  guncelleme:
+    "Uygulamanın yeni sürümünü yayınlama. Uygulamada karşılığı olamaz: " +
+    "yayınlanan şeyin kendisi uygulama. Telefondaki taraf yalnızca yayınlanmış " +
+    "sürümü GÖRÜYOR ve kuruyor; yayınlama kararı ve dosyaları seçmek klavye, " +
+    "geniş ekran ve CI yapıtına erişim isteyen bir iş.",
   "gider-kategorileri":
     "Gider kategorilerinin DÜZENLENDİĞİ yer. Listeyi kurmak ayda bir yapılan, " +
     "klavye ve geniş ekran isteyen bir iş, telefonda yapılacak bir şey değil. " +
@@ -161,6 +180,7 @@ export const SEKME_HEDEFI = {
   "personel-erisim": PANEL_OZEL,
   talepler: PANEL_OZEL,
   "gider-kategorileri": PANEL_OZEL,
+  guncelleme: PANEL_OZEL,
 };
 
 /**

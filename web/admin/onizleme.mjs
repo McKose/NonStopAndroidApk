@@ -55,6 +55,9 @@ const govde = oku("index.html")
  * düşüyor. (Bu tam olarak `stok.js` ve `roller.js` eklenirken yaşandı.)
  */
 export const BIRLESTIRILEN = [
+  // `guncelleme.js` EN BAŞTA: `supabase.js` ve `demo.js` ondan sabit alıyor
+  // ve birleştirme tek kapsamda, `const` da hoist edilmiyor.
+  "guncelleme.js",
   "supabase.js",
   "domain.js",
   "ozet.js",

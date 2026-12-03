@@ -102,7 +102,8 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--soluk); }
    `box-sizing: border-box` şart: `input` ile `select`in varsayılan iç boşluk
    hesabı farklı ve aynı `padding` değeri farklı yükseklik üretiyordu. */
 input,
-select {
+select,
+textarea {
   box-sizing: border-box;
   padding: 10px 12px;
   font-size: 15px;
@@ -113,7 +114,17 @@ select {
 }
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 button:focus-visible { outline: 2px solid var(--vurgu); outline-offset: 2px; }
+
+/* `font-family: inherit` şart: tarayıcıların `textarea` varsayılanı monospace
+   ve ayarlanmadığında sürüm notu formun geri kalanından farklı bir yazı
+   tipiyle görünüyor. `select` ile aynı sınıf hata: genel kural `input`u
+   kapsıyordu, ötekileri kapsamıyordu. */
+textarea {
+  font-family: inherit;
+  resize: vertical;
+}
 
 button {
   padding: 10px 16px;
@@ -491,3 +502,62 @@ form.gider-ekle { margin-top: 10px; }
   border-color: var(--hata);
   outline: 2px solid color-mix(in srgb, var(--hata) 30%, transparent);
 }
+
+/* ─── Güncelleme sekmesi ─────────────────────────────────────────────────── */
+/* Form gövdesi `gider-giris`i yeniden kullanıyor (aynı kart görünümü, aynı
+   sarmalanma) ama buradaki öğeler dikey: iki dosya seçici yan yana, geri
+   kalanı tam satır. */
+
+/* Uyarı ve durum yazısı TAM SATIR. `gider-giris` yatay bir flex kabı;
+   belirtilmezse bu iki paragraf dosya seçicilerin yanına sıkışıyor ve
+   okunmaz hâle geliyor — ki bu ekranda uyarıyı okunmaz yapmak, yapılan işin
+   ne kadar geniş etkili olduğunu gizlemek demek. */
+.guncelleme-uyari,
+.guncelleme-durum {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.guncelleme-uyari { line-height: 1.5; }
+
+/* Dosya adları uzun (`nonstop-1.2.0.apk`, `apk-bilgi.json`) ve dosya
+   seçicinin kendi düğmesi de yer kaplıyor; `gider-alan`ın 160px'i seçilen
+   dosyanın adını tamamen gizliyordu. */
+.guncelleme-form .gider-alan input[type="file"] {
+  width: 320px;
+  padding: 8px 10px;
+}
+
+.guncelleme-alt {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+}
+
+/* Not alanı formun en geniş öğesi: telefonda gösterilen metin burada yazılıyor
+   ve iki satırı göremeden yazmak, yazdığını okuyamadan yayınlamak olurdu. */
+.guncelleme-alt textarea { width: 100%; }
+
+/* Düğme kendi genişliğinde kalsın: `align-items: stretch` onu satırın
+   tamamına yayardı ve "Yayınla" düğmesinin 900px genişliğinde olması,
+   basılması en çok düşünülmesi gereken düğme için yanlış bir çağrı. */
+.guncelleme-alt button { align-self: flex-start; }
+
+/* Onay kutusu ile etiketi yan yana ve kutu büyümesin: genel `input` kuralının
+   `padding`i onay kutusunu da büyütüyor ve etiketiyle hizası kayıyor. */
+.guncelleme-onay {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guncelleme-onay input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+}
+
+.guncelleme-onay label { font-size: 15px; }

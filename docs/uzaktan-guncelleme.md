@@ -245,7 +245,7 @@ storage.objects kuralları:
 |---|---|
 | Kova ve kuralları (`0015`) | ✅ canlıda |
 | Sürümlü `dagitim` APK'sı üreten iş akışı | ✅ |
-| Panelin yayınlama sekmesi | ⏳ |
+| Panelin yayınlama sekmesi | ✅ |
 | Uygulamanın sürüm kontrolü (`:shared`) | ⏳ |
 | İndirme + kurulum ve zorunlu sürüm kapısı (`:app`) | ⏳ |
 | İmza döndürmesi (gerçek yayın anahtarına geçiş) | ❌ kalan iş |

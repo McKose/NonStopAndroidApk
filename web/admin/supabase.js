@@ -9,6 +9,12 @@
 // süzülüyor. Panelde gösterilen her satırı sunucudaki erişim kuralları
 // belirliyor — panelin kodu değil.
 
+// Sürüm kovasının adı ve manifest dosyası buradan GELİYOR, burada
+// tanımlanmıyor: `guncelleme.js` saf bir modül (DOM yok, ağ yok) ve o adlar
+// zaten orada, migrasyona karşı sınanıyor (`guncelleme.test.js`). Üçüncü bir
+// kopya, sessizce ayrışabilecek üçüncü bir yer olurdu.
+import { GUNCELLEME_KOVASI, MANIFEST_ADI } from "./guncelleme.js";
+
 /** Oturumun tarayıcıda saklandığı anahtar. */
 const OTURUM_ANAHTARI = "nonstop.session";
 
@@ -512,6 +518,129 @@ export class SupabaseClient {
     }
 
     return { tur: "tamam", adres: `${this.url}/storage/v1/object/public/${KOVA}/${yol}` };
+  }
+
+  // ─── Uygulama sürümü (uzaktan güncelleme) ────────────────────────────────
+  // Ayrı yöntemler, `dosyaYukle`a parametre eklenmedi. Gerekçe: o yöntem
+  // duyuru GÖRSELİ yüklüyor ve görsele özgü doğrulamalar taşıyor (uzantı
+  // listesi, 5 MB sınırı, salon klasörü). Buradaki iş onun hiçbirine
+  // benzemiyor: kova ayrı, kural ayrı (yalnız ADMIN), üzerine yazma davranışı
+  // dosyaya göre DEĞİŞİYOR ve yol salona bağlı değil — dağıtılan APK tek ve
+  // bütün salonlar aynısını kullanıyor.
+
+  /**
+   * Yayındaki güncelleme manifestini okur.
+   *
+   * **Oturum gerekmiyor** ve bu bir kolaylık değil, sözleşmenin parçası: kova
+   * herkese açık çünkü telefon bu dosyayı giriş yapamadığı durumda da okumak
+   * zorunda (gerekçesi `docs/uzaktan-guncelleme.md`). Panel de aynı ucu
+   * kullanıyor; farklı bir yoldan okusaydı panelin gördüğü ile telefonun
+   * gördüğü ayrışabilirdi.
+   *
+   * `yok`: manifest henüz yayınlanmamış. **Hata değil** — ilk yayından önceki
+   * normal durum ve çağıran taraf onu "yayında sürüm yok" diye gösteriyor.
+   */
+  async surumManifestiOku() {
+    if (!this.yapilandirildiMi) {
+      return { tur: "hata", mesaj: "Sunucu ayarları eksik." };
+    }
+
+    // ─── Önbellek kırıcı ─────────────────────────────────────────────────
+    // Supabase herkese açık nesneleri CDN'den servis ediyor. Yeni yayınlanmış
+    // bir manifest bir süre ESKİ hâliyle dönebilir ve panel için bu yanlış
+    // karar demek: "yayında 1.1.0 var" diyen bir ekran, 1.2.0'ı yayınlamayı
+    // reddetmez ama yayınlandıktan sonra da 1.1.0 göstermeye devam eder ve
+    // kullanıcı yayının başarısız olduğunu sanar.
+    const adres =
+      `${this.url}/storage/v1/object/public/${GUNCELLEME_KOVASI}/${MANIFEST_ADI}` +
+      `?t=${Date.now()}`;
+
+    const yanit = await fetch(adres, { cache: "no-store" }).catch(() => null);
+    if (!yanit) return { tur: "hata", mesaj: "Sunucuya ulaşılamadı." };
+
+    // Storage, olmayan nesne için 400 ya da 404 döndürüyor (sürüme göre
+    // değişiyor); ikisi de "henüz yayınlanmamış" demek.
+    if (yanit.status === 400 || yanit.status === 404) return { tur: "yok" };
+
+    if (!yanit.ok) {
+      const govde = await yanit.text().catch(() => "");
+      return {
+        tur: "hata",
+        mesaj: `Yayındaki sürüm okunamadı (${yanit.status}): ${govde.slice(0, 200)}`,
+      };
+    }
+
+    return { tur: "tamam", metin: await yanit.text().catch(() => "") };
+  }
+
+  /**
+   * Sürüm kovasına dosya yükler.
+   *
+   * @param yol kovadaki dosya adı
+   * @param govde `File`, `Blob` ya da metin
+   * @param icerikTuru `Content-Type`. Tarayıcının bildirdiği tür KULLANILMIYOR:
+   *        `.apk` için bazı sistemlerde boş geliyor ve kova
+   *        `allowed_mime_types` ile sınırlı olduğu için yükleme sunucuda
+   *        reddedilirdi. Çağıran taraf türü açıkça söylüyor.
+   * @param uzerineYaz `surum.json` için `true`, APK için **`false`**. Fark
+   *        önemli: yayınlanmış bir APK'nın üzerine yazmak, o dosyayı o anda
+   *        indiren telefona yarısı eski yarısı yeni bir dosya vermek demek.
+   * @param onbellek saniye. Sürümlü APK adı asla değişmiyor, uzun tutulabilir;
+   *        manifest her yayında değişiyor ve CDN'in onu bir saat tutması,
+   *        telefonların güncellemeyi bir saat geç görmesi demek.
+   */
+  async surumDosyasiYukle({ yol, govde, icerikTuru, uzerineYaz = false, onbellek = 60 }) {
+    const oturum = this.oturumOku();
+    if (!oturum) return { tur: "oturumsuz" };
+    if (Date.now() >= oturum.expires_at_ms) {
+      this.oturumSil();
+      return { tur: "oturumsuz" };
+    }
+
+    const basliklar = {
+      apikey: this.anonKey,
+      Authorization: `Bearer ${oturum.access_token}`,
+      "Content-Type": icerikTuru,
+      "Cache-Control": `max-age=${onbellek}`,
+    };
+    if (uzerineYaz) basliklar["x-upsert"] = "true";
+
+    const yanit = await fetch(`${this.url}/storage/v1/object/${GUNCELLEME_KOVASI}/${yol}`, {
+      method: "POST",
+      headers: basliklar,
+      body: govde,
+    }).catch(() => null);
+
+    if (!yanit) return { tur: "hata", mesaj: "Sunucuya ulaşılamadı." };
+    if (yanit.status === 401) {
+      this.oturumSil();
+      return { tur: "oturumsuz" };
+    }
+    if (yanit.status === 403) {
+      return {
+        tur: "yetkisiz",
+        mesaj:
+          "Sürüm yayınlama yetkiniz yok. Bu bölüm yalnızca yöneticiye açık " +
+          "(migrasyon 0015).",
+      };
+    }
+    // Var olan nesne, `x-upsert` olmadan 409 döndürüyor. APK için bu doğru
+    // davranış ve mesajı da anlamlı: o sürüm zaten yayınlanmış.
+    if (yanit.status === 409) return { tur: "var" };
+    if (yanit.status === 404) {
+      return {
+        tur: "hata",
+        mesaj:
+          `"${GUNCELLEME_KOVASI}" kovası bulunamadı — sunucuda 0015 migrasyonu ` +
+          "uygulanmamış olabilir.",
+      };
+    }
+    if (!yanit.ok) {
+      const metin = await yanit.text().catch(() => "");
+      return { tur: "hata", mesaj: `Yüklenemedi (${yanit.status}): ${metin.slice(0, 200)}` };
+    }
+
+    return { tur: "tamam" };
   }
 }
 

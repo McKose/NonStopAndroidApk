@@ -58,6 +58,18 @@ import {
   GIDER_YONTEMLERI,
   giderKaydiniDogrula,
 } from "./gider.js";
+import {
+  MANIFEST_ADI,
+  BILGI_ADI,
+  NOTLAR_SINIRI,
+  manifestiOku,
+  apkBilgisiniDogrula,
+  apkDosyasiniDogrula,
+  yayinlanabilirMi,
+  ozetHesapla,
+  manifestKur,
+  boyutMetni,
+} from "./guncelleme.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -293,6 +305,7 @@ const CIZIMLER = {
   duyurular: { ozel: duyurulariYukle },
   "uye-hesaplari": { ozel: uyeHesaplariYukle },
   "personel-erisim": { ozel: personelErisimYukle },
+  guncelleme: { ozel: guncellemeYukle },
 };
 
 const SEKMELER = Object.fromEntries(
@@ -2606,6 +2619,343 @@ function soluk(metin) {
   span.className = "deger-soluk";
   span.textContent = metin;
   return span;
+}
+
+// ─── Güncelleme: uygulamanın yeni sürümünü yayınlama ────────────────────────
+//
+// Kararların tamamı `guncelleme.js`te (saf, sınanmış); burada yalnızca DOM var.
+// Sözleşme ve gerekçeler: `docs/uzaktan-guncelleme.md`.
+
+async function guncellemeYukle(ad) {
+  const sonuc = await istemci.surumManifestiOku();
+  if (ad !== aktifSekme) return;
+
+  // Üç durum ve üçü AYRI gösteriliyor:
+  //   tamam + okunabilir → yayındaki sürüm
+  //   yok               → ilk yayın; hata DEĞİL
+  //   hata / bozuk      → uyarı, ama form yine açılıyor
+  //
+  // Son durumda formu kapatmak yanlış olurdu: bozuk ya da okunamayan bir
+  // manifest tam olarak yeni bir yayınla düzeliyor. Kapatmak, kurtarma yolunu
+  // kapatmak demekti.
+  let mevcut = null;
+  let uyari = null;
+  if (sonuc.tur === "tamam") {
+    mevcut = manifestiOku(sonuc.metin);
+    if (!mevcut) {
+      uyari =
+        "Yayındaki sürüm dosyası okunamadı (bozuk olabilir). Yeni bir yayın " +
+        "bunu düzeltir.";
+    }
+  } else if (sonuc.tur === "hata") {
+    uyari = `Yayındaki sürüm okunamadı: ${sonuc.mesaj}`;
+  }
+
+  const kap = document.createElement("div");
+  kap.appendChild(yayindakiSurum(mevcut, uyari));
+  kap.appendChild(bolumBasligi("Yeni sürüm yayınla"));
+  kap.appendChild(yayinFormu(mevcut));
+  $("icerik").appendChild(kap);
+}
+
+/** Yayında ne olduğunu gösteren kutular. */
+function yayindakiSurum(mevcut, uyari) {
+  const kok = document.createElement("div");
+
+  if (uyari) {
+    const p = document.createElement("p");
+    p.className = "hata";
+    p.textContent = uyari;
+    kok.appendChild(p);
+  }
+
+  if (!mevcut) {
+    const p = document.createElement("p");
+    p.className = "alt";
+    p.textContent =
+      "Henüz hiçbir sürüm yayınlanmadı. İlk yayından sonra telefonlar " +
+      "güncellemeyi kendileri görecek.";
+    kok.appendChild(p);
+    return kok;
+  }
+
+  const kutular = document.createElement("div");
+  kutular.className = "kutular";
+
+  const kutu = (etiket, deger, sinif = null) => {
+    const k = document.createElement("div");
+    k.className = "kutu";
+    k.appendChild(document.createTextNode(etiket));
+    const g = document.createElement("strong");
+    g.textContent = deger;
+    if (sinif) g.className = sinif;
+    k.appendChild(g);
+    return k;
+  };
+
+  kutular.appendChild(
+    kutu("Yayındaki sürüm", `${mevcut.surumAdi ?? "?"} (${mevcut.surumKodu})`),
+  );
+  kutular.appendChild(kutu("Boyut", boyutMetni(mevcut.apkBoyut)));
+
+  // Zorunlu asgari sürüm: `1` "kimse zorlanmıyor" demek ve o bilgiyi "1"
+  // olarak göstermek anlamsız olurdu — kullanıcı `enAzSurumKodu`nun ne
+  // olduğunu bilmek zorunda kalırdı.
+  const zorunluMu = Number(mevcut.enAzSurumKodu) > 1;
+  kutular.appendChild(
+    kutu(
+      "Zorunlu asgari",
+      zorunluMu ? String(mevcut.enAzSurumKodu) : "yok",
+      zorunluMu ? "deger-uyari" : "deger-soluk",
+    ),
+  );
+
+  const zaman = Date.parse(mevcut.yayinZamani ?? "");
+  kutular.appendChild(
+    kutu(
+      "Yayın",
+      Number.isFinite(zaman) ? new Date(zaman).toLocaleDateString("tr-TR") : "—",
+    ),
+  );
+
+  kok.appendChild(kutular);
+
+  // Notlar ve commit tek satırda, soluk: teşhis bilgisi, ekranın konusu değil.
+  const alt = document.createElement("p");
+  alt.className = "alt";
+  const parcalar = [];
+  if (mevcut.notlar) parcalar.push(mevcut.notlar);
+  if (mevcut.derlemeCommit) parcalar.push(`commit ${mevcut.derlemeCommit}`);
+  if (mevcut.apkDosyaAdi) parcalar.push(mevcut.apkDosyaAdi);
+  alt.textContent = parcalar.join(" · ");
+  if (parcalar.length > 0) kok.appendChild(alt);
+
+  return kok;
+}
+
+/** Yayınlama formu. */
+function yayinFormu(mevcut) {
+  const form = document.createElement("form");
+  form.className = "gider-giris guncelleme-form";
+
+  // ─── Neden bir uyarı metni var ────────────────────────────────────────────
+  // Panelin başka hiçbir düğmesi bu kadar geniş etkili değil: buradan
+  // yayınlanan dosya bütün personelin telefonuna gidiyor. Düğmenin yanında
+  // "kaydet" demek, yaptığı işi olduğundan küçük göstermek olurdu.
+  const uyari = document.createElement("p");
+  uyari.className = "alt guncelleme-uyari";
+  uyari.textContent =
+    "Burada yayınlanan APK bütün personelin telefonuna gider. Dosyaları " +
+    `Actions → "Dağıtım sürümü üret" yapıtından alın; iki dosya (APK ve ` +
+    `${BILGI_ADI}) aynı yapıttan olmak zorunda.`;
+  form.appendChild(uyari);
+
+  const apkAlan = alanli("APK dosyası", "file");
+  apkAlan.girdi.accept = ".apk,application/vnd.android.package-archive";
+  const bilgiAlan = alanli(BILGI_ADI, "file");
+  bilgiAlan.girdi.accept = ".json,application/json";
+  form.append(apkAlan.kok, bilgiAlan.kok);
+
+  const durum = document.createElement("p");
+  durum.className = "alt guncelleme-durum";
+  durum.textContent = "İki dosyayı da seçin.";
+
+  const notlar = document.createElement("textarea");
+  notlar.rows = 2;
+  notlar.maxLength = NOTLAR_SINIRI;
+  notlar.placeholder = "Sürüm notu — telefonda güncelleme ekranında görünür (boş olabilir)";
+
+  const zorunlu = document.createElement("input");
+  zorunlu.type = "checkbox";
+  zorunlu.id = "guncelleme-zorunlu";
+  const zorunluEtiket = document.createElement("label");
+  zorunluEtiket.htmlFor = zorunlu.id;
+  zorunluEtiket.textContent = "Bu sürümü zorunlu kıl — eski sürümler kullanılamaz";
+  const zorunluSatir = document.createElement("div");
+  zorunluSatir.className = "guncelleme-onay";
+  zorunluSatir.append(zorunlu, zorunluEtiket);
+
+  const zorunluAlt = document.createElement("p");
+  zorunluAlt.className = "alt";
+  zorunluAlt.textContent =
+    "İşaretlenmezse asgari sürüm olduğu gibi kalır; kimse güncellemeye " +
+    "zorlanmaz. İşaretlenirse bu sürümden eski istemciler uygulamayı " +
+    "açamaz — sunucu şeması eski istemciyi kıracak hâle geldiğinde kullanın.";
+
+  const dugme = document.createElement("button");
+  dugme.type = "submit";
+  dugme.textContent = "Yayınla";
+  dugme.disabled = true;
+
+  const gunluk = document.createElement("p");
+  gunluk.className = "alt";
+  gunluk.hidden = true;
+
+  // `gider-giris-alt` KULLANILMIYOR: o sınıf yatay bir satır (gider formunda
+  // düğme ve durum yazısı yan yana duruyor). Burada beş öğe var ve dikey
+  // yığılmaları gerekiyor — yatay sınıfı kullanmak, not alanının 20 piksere
+  // sıkışması demekti.
+  const alt = document.createElement("div");
+  alt.className = "guncelleme-alt";
+  alt.append(notlar, zorunluSatir, zorunluAlt, dugme, gunluk);
+  form.append(durum, alt);
+
+  // ─── Durum ────────────────────────────────────────────────────────────────
+  let dogrulanan = null;
+  // Doğrulama ASENKRON (dosya okuma + özet hesabı) ve kullanıcı o sırada
+  // dosyayı değiştirebiliyor. Sayaç olmadan eski turun sonucu yenisinin
+  // üzerine yazardı: ekranda "doğrulandı" yazar, `dogrulanan` ise başka bir
+  // dosyayı gösterirdi — ve yayınlanan şey o olurdu.
+  let tur = 0;
+
+  const durumYaz = (metin, iyiMi) => {
+    durum.textContent = metin;
+    durum.classList.toggle("deger-hata", iyiMi === false);
+    durum.classList.toggle("deger-iyi", iyiMi === true);
+  };
+
+  async function dogrula() {
+    const benim = ++tur;
+    dogrulanan = null;
+    dugme.disabled = true;
+
+    const apkDosya = apkAlan.girdi.files?.[0];
+    const bilgiDosya = bilgiAlan.girdi.files?.[0];
+    if (!apkDosya || !bilgiDosya) return durumYaz("İki dosyayı da seçin.", null);
+
+    const bilgi = apkBilgisiniDogrula(await bilgiDosya.text());
+    if (benim !== tur) return;
+    if (!bilgi.gecerli) return durumYaz(bilgi.mesaj, false);
+
+    const yayin = yayinlanabilirMi(bilgi.bilgi, mevcut);
+    if (!yayin.gecerli) return durumYaz(yayin.mesaj, false);
+
+    durumYaz("APK'nın özeti hesaplanıyor…", null);
+    const ozet = await ozetHesapla(await apkDosya.arrayBuffer());
+    if (benim !== tur) return;
+
+    const eslesme = apkDosyasiniDogrula(bilgi.bilgi, {
+      ad: apkDosya.name,
+      boyut: apkDosya.size,
+      ozet,
+    });
+    if (!eslesme.gecerli) return durumYaz(eslesme.mesaj, false);
+
+    dogrulanan = bilgi.bilgi;
+    durumYaz(
+      `${bilgi.bilgi.surumAdi} (sürüm kodu ${bilgi.bilgi.surumKodu}) · ` +
+        `${boyutMetni(bilgi.bilgi.apkBoyut)} · özet ve imza doğrulandı`,
+      true,
+    );
+    dugme.disabled = false;
+  }
+
+  apkAlan.girdi.addEventListener("change", dogrula);
+  bilgiAlan.girdi.addEventListener("change", dogrula);
+
+  form.addEventListener("submit", async (olay) => {
+    olay.preventDefault();
+    if (!dogrulanan) return;
+
+    const apkDosya = apkAlan.girdi.files?.[0];
+    if (!apkDosya) return;
+
+    // Manifesti ÖNCE kurmak bilinçli: geçersizse (ör. çok uzun not) hiçbir
+    // şey yüklenmemiş olur. Sonra kurulsaydı APK kovaya çıkmış, manifest
+    // yazılmamış olurdu.
+    const m = manifestKur(dogrulanan, {
+      zorunlu: zorunlu.checked,
+      notlar: notlar.value,
+      mevcut,
+    });
+    if (!m.gecerli) return durumYaz(m.mesaj, false);
+
+    dugme.disabled = true;
+    gunluk.hidden = false;
+    gunluk.classList.remove("deger-hata", "deger-iyi");
+    const yaz = (metin) => {
+      gunluk.textContent = metin;
+    };
+    const bitti = (metin, iyiMi) => {
+      yaz(metin);
+      gunluk.classList.toggle("deger-hata", iyiMi === false);
+      gunluk.classList.toggle("deger-iyi", iyiMi === true);
+      dugme.disabled = iyiMi === true;
+    };
+
+    // ─── SIRA: APK ÖNCE, manifest SONRA ──────────────────────────────────
+    // Tersi olsaydı manifest yayınlandığı anda bütün telefonlar güncellemeyi
+    // görür ve HENÜZ YÜKLENMEMİŞ bir dosyayı indirmeye çalışırdı. Yani
+    // yayının yarısı, en kötü yarısı.
+    //
+    // Bu sırada yarıda kalmak zararsız: kovada hiçbir şeyin işaret etmediği
+    // bir APK kalır, telefonlar onu hiç görmez ve yayın yeniden denenebilir.
+    yaz(`${dogrulanan.apkDosyaAdi} yükleniyor (${boyutMetni(dogrulanan.apkBoyut)})…`);
+    const apkSonuc = await istemci.surumDosyasiYukle({
+      yol: dogrulanan.apkDosyaAdi,
+      govde: apkDosya,
+      icerikTuru: "application/vnd.android.package-archive",
+      // Yayınlanmış bir APK'nın üzerine YAZILMAZ: o dosyayı o anda indiren
+      // telefon yarısı eski yarısı yeni bir dosya alırdı.
+      uzerineYaz: false,
+      // Dosya adı sürüm taşıyor, yani içeriği asla değişmiyor — bir yıl
+      // önbelleklenebilir. Telefonun APK'yı ikinci kez indirmesi gerekmiyor.
+      onbellek: 31_536_000,
+    });
+
+    if (apkSonuc.tur === "oturumsuz") {
+      hataYaz("giris-hata", "Oturumunuzun süresi doldu, tekrar giriş yapın.");
+      return goster("giris");
+    }
+    if (apkSonuc.tur === "var") {
+      return bitti(
+        `${dogrulanan.apkDosyaAdi} kovada zaten var. Aynı sürüm numarası ikinci ` +
+          "kez yayınlanamaz; yeni bir sürüm numarasıyla derleyin.",
+        false,
+      );
+    }
+    if (apkSonuc.tur !== "tamam") {
+      return bitti(apkSonuc.mesaj ?? "APK yüklenemedi.", false);
+    }
+
+    yaz(`APK yüklendi, ${MANIFEST_ADI} yazılıyor…`);
+    const manifestSonuc = await istemci.surumDosyasiYukle({
+      yol: MANIFEST_ADI,
+      govde: JSON.stringify(m.manifest, null, 2),
+      icerikTuru: "application/json",
+      // Tek değişken işaretçi: her yayında üzerine yazılıyor.
+      uzerineYaz: true,
+      // Kısa önbellek: CDN'in manifesti bir saat tutması, telefonların
+      // güncellemeyi bir saat geç görmesi demek.
+      onbellek: 60,
+    });
+
+    if (manifestSonuc.tur === "oturumsuz") {
+      hataYaz("giris-hata", "Oturumunuzun süresi doldu, tekrar giriş yapın.");
+      return goster("giris");
+    }
+    if (manifestSonuc.tur !== "tamam") {
+      return bitti(
+        `APK yüklendi ama ${MANIFEST_ADI} yazılamadı: ` +
+          `${manifestSonuc.mesaj ?? "bilinmeyen hata"}. Telefonlar bu sürümü ` +
+          "HENÜZ görmüyor; yayınlamayı tekrar deneyebilirsiniz.",
+        false,
+      );
+    }
+
+    bitti(
+      `${dogrulanan.surumAdi} yayınlandı. Telefonlar sonraki açılışta görecek.`,
+      true,
+    );
+    // Üstteki "yayındaki sürüm" kutusu artık eski; sekmeyi yeniden yüklemek
+    // onu sunucudan okunmuş hâliyle gösteriyor. Elle güncellemek, ekranda
+    // yazanın sunucuda olandan ayrışabileceği bir yol açardı.
+    setTimeout(() => {
+      if (aktifSekme === "guncelleme") sekmeYukle("guncelleme");
+    }, 1500);
+  });
+
+  return form;
 }
 
 function bolumBasligi(metin) {

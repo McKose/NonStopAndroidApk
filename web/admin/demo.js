@@ -13,6 +13,10 @@
 // Dosya kontrolü gerçek istemciden alınıyor, kopyalanmıyor: demoda kabul edilip
 // gerçekte reddedilen (ya da tersi) bir dosya, demonun amacını bozardı.
 import { gorselKontrol } from "./supabase.js";
+// Demo manifestindeki imza parmak izi SABİTTEN geliyor, elle yazılmıyor:
+// uymayan bir değer paneli "yanlış anahtarla imzalı" demeye iter ve demo
+// ekranı kırık görünürdü.
+import { BEKLENEN_IMZA } from "./guncelleme.js";
 
 const SAAT = 60 * 60 * 1000;
 const GUN = 24 * SAAT;
@@ -677,6 +681,53 @@ export function demoIstemcisi() {
           durum: vardi ? "kaldirildi" : "zaten_yok",
           personel: kisi?.full_name ?? "Personel",
         },
+      };
+    },
+
+    /**
+     * Demo modda yayında bir sürüm GÖRÜNÜYOR, yayınlama ise yapılmıyor.
+     *
+     * Gerçek istemciyle aynı yüzeyi taşıması şart: app.js hangisiyle
+     * çalıştığını bilmiyor ve eksik bir yöntem demoyu çökertirdi.
+     *
+     * `yok` yerine gerçek bir manifest dönüyor, çünkü ekranın
+     * değerlendirilecek asıl parçası "yayında ne var" kutusu — boş dönseydi
+     * önizlemeyi açan kişi ekranın yarısını hiç görmezdi. Değerler
+     * `guncelleme.js`in sözleşmesine uyuyor; uymasaydı panel onları
+     * "yayındaki manifest bozuk" diye gösterirdi ve demo kırık görünürdü.
+     */
+    async surumManifestiOku() {
+      return {
+        tur: "tamam",
+        metin: JSON.stringify({
+          bicim: 1,
+          surumKodu: 10100,
+          surumAdi: "1.1.0",
+          apkDosyaAdi: "nonstop-1.1.0.apk",
+          apkSha256: "de".repeat(32),
+          apkBoyut: 20_815_432,
+          imzaSha256: BEKLENEN_IMZA,
+          derlemeCommit: "0000000",
+          enAzSurumKodu: 1,
+          notlar: "Gider kaydı kategoriye bağlandı.",
+          yayinZamani: "2026-11-28T09:12:00.000Z",
+        }),
+      };
+    },
+
+    /**
+     * Demo modda yükleme yapılmıyor ve bu AÇIKÇA söyleniyor.
+     *
+     * `tamam` dönmek daha "çalışıyor" görünürdü ama önizlemeyi değerlendiren
+     * kişiye yayın yaptığını sandırırdı — ve bu bölümde o yanlış izlenim
+     * ötekilerden pahalı: gerçekte yayın olmadığı ancak telefonlar
+     * güncellemeyi görmeyince anlaşılır.
+     */
+    async surumDosyasiYukle() {
+      if (!oturum) return { tur: "oturumsuz" };
+      return {
+        tur: "hata",
+        mesaj: "Demo modda sürüm yayınlanmıyor — bu ekran yalnızca önizleme.",
       };
     },
 
