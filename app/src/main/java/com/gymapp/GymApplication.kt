@@ -9,6 +9,7 @@ import com.gymapp.data.sync.WorkManagerSenkronizasyonu
 import com.gymapp.di.cekirdekModul
 import com.gymapp.di.supabaseModule
 import com.gymapp.di.veritabaniModulu
+import com.gymapp.guncelleme.guncellemeModulu
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -60,6 +61,13 @@ class GymApplication : Application() {
                     arkaPlan = WorkManagerSenkronizasyonu(this@GymApplication),
                 ),
                 ekranModelleriModulu,
+                // Uzaktan güncelleme: kurulu sürümü okuyan, APK'yı indiren ve
+                // kurulum ekranını açan parçalar. Android'e özgü oldukları
+                // için ortak modüllerde değiller; gerekçe modülün başında.
+                guncellemeModulu(
+                    context = this@GymApplication,
+                    sunucuAdresi = BuildConfig.SUPABASE_URL,
+                ),
             )
         }
     }
