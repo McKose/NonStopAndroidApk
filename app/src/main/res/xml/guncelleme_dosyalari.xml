@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  İnen APK'nın `content://` adresiyle paylaşılabileceği TEK yol.
+
+  Yalnızca önbellek altındaki `guncelleme/` klasörü açılıyor. Daha geniş bir
+  yol (ör. bütün `cache-path`) yazmak, uygulamanın önbelleğindeki her şeyi
+  dışarıya açılabilir hâle getirirdi — ve bu uygulamanın verisinde üye adları,
+  telefonları ve sağlık beyanları var.
+-->
+<paths>
+    <cache-path name="guncelleme" path="guncelleme/" />
+</paths>

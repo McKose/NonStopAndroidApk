@@ -184,6 +184,56 @@ bu; kalan iş olarak yazıldı.
 
 ---
 
+## Telefon tarafı
+
+Kontrol **her açılışta** (uygulama önplana geldiğinde) bir kez yapılıyor —
+dakikada bir değil: yayın ayda bir oluyor, dakikada bir yoklamanın karşılığı
+yok.
+
+| Durum | Ekran | Kullanıcı ne yapabilir |
+|---|---|---|
+| `UpToDate` | yok | — |
+| `Available` | kapatılabilir kutu | "Güncelle" ya da "Daha sonra" |
+| `Required` | **tam ekran** | yalnızca "Güncelle" |
+
+`Required` ekranında uygulamanın geri kalanı hiç çizilmiyor. Ertelenebilir bir
+zorunluluk, zorunluluk olmazdı.
+
+### Belirsizlik hiçbir zaman kilitlemiyor
+
+Manifest okunamadığında, sunucuya ulaşılamadığında ya da `bicim`
+tanınmadığında sonuç `UpToDate`: hiçbir şey gösterilmiyor, hiçbir şey
+engellenmiyor. Tersi — "emin değilim, o hâlde kilitle" — bir ağ hatasının
+bütün telefonları kilitlemesi demek olurdu.
+
+Bunun ikinci yarısı da önemli: **başarısız bir kontrol, açık olan zorunlu
+ekranı kapatmıyor.** Kapatsaydı uçak modu, zorunlu güncellemeyi atlamanın yolu
+olurdu.
+
+### İnen dosya doğrulanıyor
+
+Baytlar inerken aynı anda diske yazılıyor ve SHA-256'ya besleniyor; sonunda
+manifestteki özetle karşılaştırılıyor. Tutmuyorsa dosya **siliniyor** —
+bozuk bir APK'yı önbellekte bırakmak, bir sonraki denemede "zaten inmiş"
+sayılma riski.
+
+Dosya `cacheDir/guncelleme/` altında duruyor ve sistemin kurulum ekranına bir
+`FileProvider` adresiyle veriliyor. Sağlayıcının açtığı yol yalnızca o klasör:
+daha genişi, uygulamanın önbelleğindeki her şeyi dışarıya açılabilir hâle
+getirirdi.
+
+### İzin kullanıcıda
+
+`REQUEST_INSTALL_PACKAGES` tek başına yetmiyor: API 26'dan beri kullanıcı
+"bilinmeyen kaynaklardan yükleme"yi bu uygulamaya ayrıca açmak zorunda ve
+uygulama bunu kendisi isteyemiyor. Panel bunu bilmek zorunda değil; uygulama
+durumu okuyup kullanıcıyı ayarlar ekranına yönlendiriyor.
+
+İmzanın telefondakiyle aynı olmasını **Android zorluyor**; uygulama kendi
+beyanına güvenmiyor.
+
+---
+
 ## Yayınlama: adım adım
 
 1. **Sürümlü APK üret.** Actions → "Dağıtım sürümü üret" → `surum` alanına
@@ -247,5 +297,5 @@ storage.objects kuralları:
 | Sürümlü `dagitim` APK'sı üreten iş akışı | ✅ |
 | Panelin yayınlama sekmesi | ✅ |
 | Uygulamanın sürüm kontrolü (`:shared`) | ✅ |
-| İndirme + kurulum ve zorunlu sürüm kapısı (`:app`) | ⏳ |
+| İndirme + kurulum ve zorunlu sürüm kapısı (`:app`) | ✅ |
 | İmza döndürmesi (gerçek yayın anahtarına geçiş) | ❌ kalan iş |

@@ -23,6 +23,8 @@ import com.gymapp.arayuz.gezinme.GymGezinme
 import com.gymapp.data.auth.SessionManager
 import com.gymapp.data.sync.ArkaPlanSenkronizasyonu
 import com.gymapp.data.sync.SyncCoordinator
+import com.gymapp.guncelleme.GuncellemeAkisi
+import com.gymapp.guncelleme.GuncellemeKatmani
 import com.gymapp.ui.theme.GymAppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -33,11 +35,13 @@ class MainActivity : ComponentActivity() {
     private val sync: SyncCoordinator by inject()
     private val sessions: SessionManager by inject()
     private val arkaPlan: ArkaPlanSenkronizasyonu by inject()
+    private val guncelleme: GuncellemeAkisi by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         baslatSenkronizasyonDongusu()
+        baslatGuncellemeKontrolu()
         setContent {
             // KALDIRILDI: `GlobalErrorHandler`. Hiçbir yerden beslenmiyordu —
             // `handleError` ve `showMessage` projede sıfır kez çağrılıyor — yani
@@ -68,29 +72,54 @@ class MainActivity : ComponentActivity() {
             }
 
             GymAppTheme {
-                if (!oturumYuklendi) {
-                    Surface(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) { CircularProgressIndicator() }
-                    }
-                } else {
-                    // Oturum TEPKİLİ okunuyor.
-                    //
-                    // Önceden yalnızca `.value` ile bir kez okunuyordu. Yenileme
-                    // jetonu reddedildiğinde `SessionManager` oturumu düşürüyor
-                    // (bkz. `currentAccessToken`), ama arayüz bunu hiç görmüyordu:
-                    // kullanıcı giriş yapmış görünen bir panelde kalıyor, açtığı
-                    // ilk veri ekranı `requireTenantId()` yüzünden çöküyordu.
-                    //
-                    // Okuma burada, kabukta kalıyor; girişe yönlendirme kararı
-                    // grafiğin içinde. Kabuğa düşen tek şey oturumun VAR olup
-                    // olmadığı — `Session` tipinin kendisi grafiğe geçmiyor.
-                    val oturum by sessions.session.collectAsState()
+                // Güncelleme katmanı EN DIŞTA ve oturum yüklemesinin de
+                // üstünde. Sebebi: zorunlu bir güncelleme, oturumun okunmasını
+                // bekleyecek bir şey değil — hatta tam tersi, eski istemcinin
+                // giriş yapamadığı durum onun varlık sebebi.
+                val guncellemeDurumu by guncelleme.durum.collectAsState()
 
-                    GymGezinme(oturumVar = oturum != null)
+                GuncellemeKatmani(durum = guncellemeDurumu, akis = guncelleme) {
+                    if (!oturumYuklendi) {
+                        Surface(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) { CircularProgressIndicator() }
+                        }
+                    } else {
+                        // Oturum TEPKİLİ okunuyor.
+                        //
+                        // Önceden yalnızca `.value` ile bir kez okunuyordu. Yenileme
+                        // jetonu reddedildiğinde `SessionManager` oturumu düşürüyor
+                        // (bkz. `currentAccessToken`), ama arayüz bunu hiç görmüyordu:
+                        // kullanıcı giriş yapmış görünen bir panelde kalıyor, açtığı
+                        // ilk veri ekranı `requireTenantId()` yüzünden çöküyordu.
+                        //
+                        // Okuma burada, kabukta kalıyor; girişe yönlendirme kararı
+                        // grafiğin içinde. Kabuğa düşen tek şey oturumun VAR olup
+                        // olmadığı — `Session` tipinin kendisi grafiğe geçmiyor.
+                        val oturum by sessions.session.collectAsState()
+
+                        GymGezinme(oturumVar = oturum != null)
+                    }
                 }
+            }
+        }
+    }
+
+    /**
+     * Uygulama önplana her gelişinde bir kez sürüm kontrolü.
+     *
+     * Senkronizasyon döngüsüne eklenmedi: o döngü dakikada bir dönüyor ve
+     * güncelleme kontrolünü dakikada bir yapmanın karşılığı yok — yayın ayda
+     * bir oluyor. `repeatOnLifecycle` bloğu her STARTED geçişinde bir kez
+     * çalışıyor, yani kullanıcı uygulamayı kapatıp açtığında yeni yayını
+     * görüyor; açılışı beklemek gerekmiyor.
+     */
+    private fun baslatGuncellemeKontrolu() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                guncelleme.kontrolEt()
             }
         }
     }

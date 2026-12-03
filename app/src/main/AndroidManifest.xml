@@ -11,6 +11,23 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+      Uzaktan güncelleme: uygulamanın kendi yeni sürümünü kurabilmesi için.
+
+      Uygulama mağazada yayınlanmıyor (karar, 04.11.2026), yani güncelleme
+      zinciri bugün "APK'yı her telefona elden kur" demek. Bu izin o zincirin
+      yerine geçiyor; ayrıntı `docs/uzaktan-guncelleme.md`.
+
+      İzin tek başına YETMİYOR ve bu bilinçli bir Android tasarımı: API 26'dan
+      beri kullanıcı ayrıca "bilinmeyen kaynaklardan yükleme"yi bu uygulamaya
+      açmak zorunda. Uygulama bunu kendisi isteyemiyor; `ApkKurucu` durumu
+      okuyup kullanıcıyı ayarlar ekranına yönlendiriyor.
+
+      Kurulan APK'nın imzasının telefondakiyle aynı olmasını Android zorluyor —
+      yani bu izin, "herhangi bir APK kurulabilir" anlamına gelmiyor.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".GymApplication"
         android:allowBackup="false"
@@ -33,6 +50,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+          İnen APK'yı sistemin kurulum ekranına verebilmek için.
+
+          API 24'ten beri `file://` adresi başka bir uygulamaya verilemiyor
+          (`FileUriExposedException`); kurulumu yapan sistem uygulaması dosyayı
+          okuyabilmeli. `exported="false"` + `grantUriPermissions="true"`:
+          sağlayıcıya kimse doğrudan erişemiyor, yalnızca niyetle birlikte
+          verilen tek seferlik okuma izni çalışıyor.
+
+          Yetki adı `ApkKurucu` içinde `${applicationId}.guncelleme` olarak
+          kuruluyor; ikisi ayrışırsa kurulum `IllegalArgumentException` ile
+          düşer.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.guncelleme"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/guncelleme_dosyalari" />
+        </provider>
 
     </application>
 

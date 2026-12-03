@@ -26,6 +26,9 @@ import com.gymapp.data.sync.SupabaseRemoteDataSource
 import com.gymapp.data.sync.SyncEngine
 import com.gymapp.data.sync.SyncCoordinator
 import com.gymapp.data.sync.SyncRunner
+import com.gymapp.data.update.DisabledUpdateApi
+import com.gymapp.data.update.SupabaseUpdateApi
+import com.gymapp.data.update.UpdateApi
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +111,19 @@ fun supabaseModule(
                 SupabaseRemoteReader(config = config, httpClient = get(), tokens = get())
             }
         }
+        // ─── Güncelleme kontrolü ────────────────────────────────────────────
+        // Burada, `:app` tarafında değil: bu uç yalnızca herkese açık bir JSON
+        // okuyor, yani platforma özgü hiçbir yanı yok ve yapılandırmayı
+        // (`config`) zaten bu modül hesaplıyor. Kararın ve indirmenin Android'e
+        // özgü parçaları `app/guncelleme/GuncellemeModulu.kt` içinde.
+        //
+        // iOS kabuğu bu bağı alıyor ama kullanmıyor; `RemoteReader` ile aynı
+        // durum. Alternatif — `:app`te ikinci bir `SupabaseConfig` kurmak —
+        // aynı iki değeri iki yerde okumak olurdu.
+        single<UpdateApi> {
+            if (config == null) DisabledUpdateApi() else SupabaseUpdateApi(config, get())
+        }
+
         single<PullLocalState> { RoomPullLocalState(get()) }
         single<LocalRowWriter> { RoomRowWriter(get()) }
         single { PullEngine(reader = get(), writer = get(), state = get()) }
