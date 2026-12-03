@@ -491,6 +491,31 @@ update public.gym_users
  where user_id = (select id from auth.users where email = '<e-posta>');
 ```
 
+## Depolama kovaları
+
+Tablolardan ayrı iki kova var ve **ikisi de herkese açık**, yani içine konan her
+şey adresini bilen herkese okunabilir. Korunan tek şey KİMİN yazabildiği.
+
+| Kova | Migrasyon | Ne taşıyor | Yazma |
+|---|---|---|---|
+| `duyuru-gorselleri` | `0006` | Duyuru kartlarının görselleri | ADMIN + MANAGER |
+| `uygulama-surumu` | `0015` | Dağıtılan APK ve `surum.json` | **yalnızca ADMIN** |
+
+Kovaların herkese açık olması tercih değil, zorunluluk: ikisinin de içeriği
+**oturum açılmadan** okunuyor — görseller açılış sayfasında, `surum.json` ise
+uygulama henüz giriş yapamamışken (sebebi
+[`../docs/uzaktan-guncelleme.md`](../docs/uzaktan-guncelleme.md) içinde).
+İmzalı adres üretmek sunucu tarafı bir bileşen gerektirirdi.
+
+`uygulama-surumu`da yazmanın MANAGER'a kapalı olması bilinçli: yanlış bir
+duyuru görseli sitede çirkin görünür, yanlış bir APK bütün personelin
+telefonundaki uygulamayı çalışmaz hâle getirebilir.
+
+> Depolama kuralları **yerel testlerde sınanmıyor**: `storage` şeması yalnızca
+> Supabase'de var, yerel test ortamı çıplak bir PostgreSQL. İki migrasyon da o
+> bloğu şema yokken atlıyor ve bunu `notice` ile söylüyor. Doğrulaması Supabase
+> üzerinde elle yapılmak zorunda.
+
 ## Senkronizasyon nasıl çalışıyor
 
 **Ne zaman tetikleniyor.** Girişte, oturum geri yüklendiğinde, uygulama

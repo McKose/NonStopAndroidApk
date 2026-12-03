@@ -15,7 +15,25 @@ ama **tanımlıymış**. Bu daha sinsi bir hata — eksik sanılan bir ayar, asl
 çalışan bir akışı "zaten bozuk" sandırıyor. Bir maddenin durumu belgeden
 değil, kaynağından doğrulanmalı.
 
-Son gözden geçirme: 2 Aralık 2026, `master` (`d6be0fd`).
+Son gözden geçirme: 3 Aralık 2026, `master`.
+
+---
+
+## Devam eden: uzaktan güncelleme (salon sahibinin isteği, 03.12.2026)
+
+Bugün bir düzeltme dağıtmak her telefona USB ile kurulum demek. Uygulama
+sürümünü kendisi kontrol edip indirsin diye kurulan yapı:
+[`uzaktan-guncelleme.md`](uzaktan-guncelleme.md) — sözleşme, imza kısıtı ve
+güvenlik bedeli orada yazılı.
+
+| Aşama | Durum |
+|---|---|
+| `uygulama-surumu` kovası ve kuralları (`0015`) | ✅ canlıda |
+| Sürümlü `dagitim` APK'sı üreten iş akışı | ⏳ |
+| Panelin yayınlama sekmesi (ADMIN) | ⏳ |
+| Uygulamanın sürüm kontrolü (`:shared`) | ⏳ |
+| İndirme + kurulum ve zorunlu sürüm kapısı (`:app`) | ⏳ |
+| İmza döndürmesi (gerçek yayın anahtarına geçiş) | ❌ bu işten sonra |
 
 ---
 
@@ -208,13 +226,16 @@ yanlıştı.
 
 ## Android uygulaması
 
-**Açık iş yok — ne kodda ne dağıtımda.** 13 ekranın 13'ünün de görüntü testi
-var, `TODO`/`FIXME` yok, CI `master`ta yeşil.
+**Kodda açık iş yok.** 13 ekranın 13'ünün de görüntü testi var, `TODO`/`FIXME`
+yok, CI `master`ta yeşil.
 
-Dağıtım da artık beklemiyor: uygulama **mağazada yayınlanmayacak** (karar,
-04.11.2026) ve kurulabilir APK her koşuda üretiliyor — 90 gün saklanıyor,
-indirme bağlantısı koşu özetinin başında. Nasıl kurulacağı
-`docs/deneme.md` md. 2'de.
+**Dağıtımda var:** uzaktan güncelleme yapılıyor — yukarıdaki "Devam eden"
+bölümüne bakın. Bu satır önceden "ne kodda ne dağıtımda açık iş yok" diyordu
+ve o, dağıtımın *çalıştığı* anlamında doğruydu: uygulama **mağazada
+yayınlanmayacak** (karar, 04.11.2026) ve kurulabilir APK her koşuda üretiliyor
+— 90 gün saklanıyor, indirme bağlantısı koşu özetinin başında, kurulumu
+`docs/deneme.md` md. 2'de. Eksik olan şey başkaydı ve bu belgede hiç
+yazılmamıştı: o APK'nın her telefona **elden** kurulması gerekiyor.
 
 Dağıtılan APK `dagitim` yapı tipinden geliyor ve hata ayıklamaya **kapalı**
 (05.11.2026). Önceden `debug` yapısı dağıtılıyordu; o `debuggable` olduğu için
