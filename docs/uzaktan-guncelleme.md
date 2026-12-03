@@ -21,13 +21,13 @@ kendisi bakıp indiriyor ve kullanıcı tek dokunuşla kuruyor.
 ## Parçalar
 
 ```
-  CI (dagitim-yayin.yml)          Panel (ADMIN)                Telefon
-  ───────────────────────         ─────────────                ───────
-  sürümlü APK derle               APK + surum.json             surum.json'u oku
-  imzayı DOĞRULA         ──yapıt──▶  seç, doğrula,    ──kova──▶  sürümü karşılaştır
-  SHA-256'yı yaz                  yükle                        APK'yı indir
-  surum.json'u üret                                            SHA-256'yı doğrula
-                                                               kurulumu başlat
+  CI (dagitim-yayin.yml)         Panel (ADMIN)              Telefon
+  ──────────────────────         ─────────────              ───────
+  sürümlü APK derle              iki dosyayı seç            surum.json'u oku
+  imzayı DOĞRULA                 SHA-256'yı KARŞILAŞTIR     sürümü karşılaştır
+  sürümü APK'dan OKU    ─yapıt─▶  politikayı ekle   ─kova─▶  APK'yı indir
+  SHA-256'yı hesapla             surum.json'u üret          SHA-256'yı doğrula
+  apk-bilgi.json'u üret          ikisini yükle              kurulumu başlat
 ```
 
 Dağıtım yüzeyi Supabase Storage'daki **`uygulama-surumu`** kovası
@@ -52,6 +52,16 @@ içinde yazılı.
 
 Panel bunu üretir, uygulama bunu okur. Alan adları ikisinde de sabit.
 
+Alanlar **iki kaynaktan** geliyor ve ayrım bilinçli:
+
+- **CI'ın ürettiği `apk-bilgi.json`** — APK hakkında *kanıtlanabilir* olan ne
+  varsa: sürüm APK'nın içinden `aapt2` ile okundu, özet baytlardan hesaplandı,
+  imza `apksigner` ile doğrulandı.
+- **Panelin eklediği politika alanları** — `enAzSurumKodu`, `notlar`,
+  `yayinZamani`. Bunlara CI karar veremez: ilk ikisi "bu sürümü herkese zorunlu
+  kılalım mı, kullanıcıya ne diyelim" sorusunun yanıtı ve o soru salon
+  sahibine ait, derlemeye değil.
+
 ```json
 {
   "bicim": 1,
@@ -60,11 +70,16 @@ Panel bunu üretir, uygulama bunu okur. Alan adları ikisinde de sabit.
   "apkDosyaAdi": "nonstop-1.2.0.apk",
   "apkSha256": "3f786850e387550fdab836ed7e6dc881de23001b…",
   "apkBoyut": 21004412,
+  "imzaSha256": "b634bbca34c1e8b354bebadb3b91598591162e47…",
+  "derlemeCommit": "d17c8c7…",
   "enAzSurumKodu": 10000,
   "notlar": "Gider kaydı kategoriye bağlandı.",
   "yayinZamani": "2026-12-03T12:34:56Z"
 }
 ```
+
+CI'ın bıraktığı `apk-bilgi.json` ilk sekiz alanı taşıyor; son üçü panel
+ekliyor.
 
 | Alan | Neden var |
 |---|---|
@@ -76,6 +91,8 @@ Panel bunu üretir, uygulama bunu okur. Alan adları ikisinde de sabit.
 | `apkBoyut` | İndirme ilerlemesini göstermek ve indirmeye başlamadan diskte yer olup olmadığını anlamak için. |
 | `enAzSurumKodu` | Bu sürümden eski istemcilerin **kullanılmaması** gerekiyorsa. Aşağıya bakın. |
 | `notlar` | Kullanıcıya "ne değişti" demek için. Boş olabilir. |
+| `imzaSha256` | Kayıt için: APK'nın hangi anahtarla imzalandığı. Uygulama buna bakmıyor — imzayı Android'in kendisi zorluyor. |
+| `derlemeCommit` | Telefondaki sürümün hangi commit'ten derlendiği. Bir hatayı "hangi kodda" diye aramanın tek yolu. |
 | `yayinZamani` | Teşhis için: telefonun gördüğü manifest ne zaman yayınlanmış. |
 
 ### Adres neden manifestte değil
@@ -124,8 +141,21 @@ kurmak — o da **uygulama verisini siliyor**.
 
 Telefonlardaki APK `dagitim` yapısı, yani depodaki `app/debug.keystore` ile
 imzalı. Dolayısıyla uzaktan dağıtılan APK da **sonsuza kadar** aynı anahtarla
-imzalanmak zorunda. `dagitim-yayin.yml` bunu her koşuda doğruluyor: imzanın
-SHA-256 parmak izi beklenenle tutmazsa iş düşüyor.
+imzalanmak zorunda. `dagitim-yayin.yml` bunu her koşuda **iki yönlü**
+doğruluyor:
+
+1. derlemeden **önce**, depodaki `app/debug.keystore`un parmak izi,
+2. derlemeden **sonra**, üretilen APK'nın imzasının parmak izi
+
+— ikisi de iş akışındaki sabit `BEKLENEN_IMZA` değerine karşı sınanıyor
+(`b634bbca…`). O değerin anahtar dosyasından *türetilmemesi* bilinçli:
+türetilse "depodaki anahtarla imzaladık mı" sorusunu yanıtlardı, oysa
+yanıtlanması gereken soru "**telefonlardaki** anahtarla imzaladık mı".
+Anahtar dosyası bir gün değişirse iş akışı düşmeli, sessizce yeni anahtarı
+kabul etmemeli.
+
+İlk kontrolün derlemeden önce olması da bilinçli: anahtar yanlışsa bunu 40
+dakikalık bir derlemenin sonunda öğrenmenin faydası yok.
 
 O kontrol olmasa hatanın görünme şekli şu olurdu: iş akışı başarıyla geçer,
 APK yayınlanır, telefonlar güncellemeyi görür, indirir — ve kurulum son anda
@@ -157,14 +187,17 @@ bu; kalan iş olarak yazıldı.
 ## Yayınlama: adım adım
 
 1. **Sürümlü APK üret.** Actions → "Dağıtım sürümü üret" → `surum` alanına
-   `X.Y.Z` yazıp çalıştır. İş akışı APK'yı derler, imzayı ve
-   `isDebuggable = false` olduğunu doğrular, SHA-256'yı hesaplar ve yapıt
-   olarak **iki dosya** bırakır: APK ve ona ait `surum.json`.
-2. **Yapıtı indir** ve zip'i aç. İçinde `nonstop-X.Y.Z.apk` ve `surum.json`.
+   `X.Y.Z` yazıp çalıştır. İş akışı dört şeyi doğrular — imza geçerli mi,
+   imza **telefonlardaki anahtar** mı, `debuggable` kapalı mı, APK'nın
+   içindeki sürüm verilen sürüm mü — sonra SHA-256'yı hesaplar ve yapıt olarak
+   **iki dosya** bırakır: APK ve ona ait `apk-bilgi.json`.
+2. **Yapıtı indir** ve zip'i aç. İçinde `nonstop-X.Y.Z.apk` ve
+   `apk-bilgi.json`.
 3. **Panelden yayınla.** Panel → Güncelleme sekmesi (ADMIN). İki dosyayı seç.
-   Panel, `surum.json` içindeki SHA-256'yı **APK'nın baytlarından kendisi
+   Panel, `apk-bilgi.json` içindeki SHA-256'yı **APK'nın baytlarından kendisi
    hesapladığıyla** karşılaştırır; tutmazsa yüklemez. Yani birbirine ait
-   olmayan iki dosya yayınlanamıyor.
+   olmayan iki dosya yayınlanamıyor. Panel ayrıca `enAzSurumKodu` ve `notlar`
+   alanlarını sorar ve `surum.json`u kendisi üretir.
 4. Telefonlar sonraki açılışta görür.
 
 Sürüm numarası elle verilmek zorunda ve CI onu doğruluyor: `versionCode`,
@@ -211,8 +244,8 @@ storage.objects kuralları:
 | Aşama | Durum |
 |---|---|
 | Kova ve kuralları (`0015`) | ✅ canlıda |
-| Sürümlü `dagitim` APK'sı üreten iş akışı | ⏳ |
-| Panelin yayınlama sekmesi | ⏳ |
+| Sürümlü `dagitim` APK'sı üreten iş akışı | ✅ |
+| Panelin yayınlama sekmesi | ✅ |
 | Uygulamanın sürüm kontrolü (`:shared`) | ⏳ |
 | İndirme + kurulum ve zorunlu sürüm kapısı (`:app`) | ⏳ |
 | İmza döndürmesi (gerçek yayın anahtarına geçiş) | ❌ kalan iş |

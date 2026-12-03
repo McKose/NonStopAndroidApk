@@ -145,7 +145,10 @@ test("panele özgü bölümler sınırlı ve gerekçeli", () => {
 
   assert.deepEqual(
     ozel,
-    ["duyurular", "gider-kategorileri", "personel-erisim", "talepler", "uye-hesaplari"],
+    [
+      "duyurular", "gider-kategorileri", "guncelleme", "personel-erisim",
+      "talepler", "uye-hesaplari",
+    ],
     "Panele özgü bölümlerin listesi değişmiş. Yeni bir bölüm gerçekten " +
       "uygulamada karşılığı olmayan bir bölüm mü, yoksa eşleşme mi unutuldu?",
   );
@@ -171,6 +174,7 @@ test("panele özgü bölümlerin rolleri sunucudaki kuralla aynı", () => {
     "0005": migrasyon("0005_public_site_and_member_access.sql"),
     "0006": migrasyon("0006_member_signup_and_storage.sql"),
     "0011": migrasyon("0011_gider_kategorileri.sql"),
+    "0015": migrasyon("0015_uygulama_surumu_kovasi.sql"),
   };
 
   // `uye-hesaplari` sekmesi İKİ kurala birden bağlı: hesabı bağlamak
@@ -191,6 +195,11 @@ test("panele özgü bölümlerin rolleri sunucudaki kuralla aynı", () => {
     ["gider-kategorileri", "expense_categories_staff_insert", "0011"],
     ["gider-kategorileri", "expense_items_staff_select", "0011"],
     ["gider-kategorileri", "expense_items_staff_insert", "0011"],
+    // `guncelleme` sekmesinin dayanağı bir TABLO kuralı değil, Storage
+    // kuralı — kovaya kimin yazabildiği (`0015`). Karşılaştırma yine aynı:
+    // panel sunucudan geniş bir kapı açarsa kullanıcı iki dosyayı seçer,
+    // "Yayınla" der ve 403 alır.
+    ["guncelleme", "uygulama_surumu_yazma", "0015"],
   ]) {
     const sql = kaynak[dosya];
     const bas = sql.indexOf(`create policy ${kuralAdi}`);

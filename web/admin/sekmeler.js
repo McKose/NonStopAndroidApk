@@ -146,6 +146,18 @@ export const SEKME_VERISI = {
     okunanTablolar: ["expense_categories", "expense_items", "ledger_entries"],
   },
 
+  // Uygulama güncellemesi yayınlama (`0015`).
+  //
+  // `okunanTablolar` BOŞ ve bu, bu dosyadaki ilk örnek. Sebebi: bu bölüm
+  // hiçbir tablo okumuyor — okuduğu şey Storage kovasındaki `surum.json` ve o
+  // bir tablo değil. Boş liste yazmak, sekmeyi tanımın dışında bırakmaktan
+  // iyi: `sekmeler.test.js` her sekmenin burada olmasını zorunlu tutuyor ve
+  // atlanan bir sekme sessizce rol kapısından da düşerdi.
+  //
+  // `ozel: true`: yapılacak iş bir liste değil, iki dosya seçip doğrulayan bir
+  // form.
+  guncelleme: { ozel: true, okunanTablolar: [] },
+
   // Personel erişimi. Okuduğu iki tablo: kimlere hesap açılabileceği (`staff`)
   // ve kimin hâlihazırda yetkisi olduğu (`gym_users`).
   //
